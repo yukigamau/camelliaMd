@@ -1,0 +1,28 @@
+module;
+#include <QtWidgets/QtWidgets>
+export module cam.ui;
+export import :app_resources;
+export import :appearance;
+export import :backdrop;
+export import :caption;
+export import :editor;
+export import :files_view;
+export import :font_choice;
+export import :highlight;
+export import :html_fragment;
+export import :inline_styles;
+export import :outline;
+export import :path_choices;
+export import :popup_glass;
+export import :preferences;
+export import :reading;
+export import :scrollbar;
+export import :search;
+export import :settings_nav;
+export import :toggle;
+export import :tex_choices;
+export import :tex_marks;
+export import :theme;
+export import :toolbar;
+export import :ui_font;
+export import :window;
