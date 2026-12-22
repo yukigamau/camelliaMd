@@ -6,6 +6,7 @@ export import :appearance;
 export import :backdrop;
 export import :caption;
 export import :editor;
+export import :editing;
 export import :files_view;
 export import :font_choice;
 export import :highlight;

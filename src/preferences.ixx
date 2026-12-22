@@ -10,23 +10,53 @@ export import :reading;
 export import :backdrop;
 export import :settings_nav;
 export import :toolbar;
+export import :popup_glass;
 
 export {
 namespace appearance {
+class GlassColorDialog final:public QColorDialog {
+    void paintEvent(QPaintEvent* event) override{
+        QColorDialog::paintEvent(event);
+        if(!surface.isNull()){QPainter p(this);p.drawPixmap(rect(),surface);}
+    }
+public:
+    using QColorDialog::QColorDialog;
+    QPixmap surface;
+};
+inline QColor chooseColorDialog(QWidget* parent,QColor initial,const QString& title){
+    GlassColorDialog dialog(initial,parent);
+    dialog.setWindowTitle(title);
+    dialog.setOption(QColorDialog::DontUseNativeDialog);
+    dialog.ensurePolished();dialog.adjustSize();
+    auto owner=parent->window();
+    dialog.move(owner->mapToGlobal(owner->rect().center()-dialog.rect().center()));
+    auto surface=PopupGlass::capture(owner,&dialog);dialog.surface=surface;
+    QPalette palette=dialog.palette();palette.setBrush(QPalette::Window,QBrush(surface));
+    dialog.setPalette(palette);dialog.setAutoFillBackground(true);
+    dialog.setStyleSheet("QColorDialog{background:transparent;} QLabel{background:transparent;}");
+    for(auto label:dialog.findChildren<QLabel*>()){
+        auto text=label->text();text.remove('&');
+        if(text.contains("HTML",Qt::CaseInsensitive)||text.contains("Hex",Qt::CaseInsensitive))
+            label->setText("&Hex(H)：");
+    }
+    return dialog.exec()==QDialog::Accepted?dialog.selectedColor():QColor();
+}
 class AccentSpin final:public QSpinBox {
+public:
+    AccentSpin(){
+        setFrame(false);
+        setStyleSheet("QSpinBox{background:transparent;border:1px solid #777;border-radius:4px;padding:3px 14px 3px 5px;} QSpinBox::up-button,QSpinBox::down-button{background:transparent;border:0;width:13px;}");
+    }
     void paintEvent(QPaintEvent* event) override{
         QSpinBox::paintEvent(event);
-        QPainter p(this);
-        auto accent=QColor(window()->property("accent").toString());
-        if(hasFocus()){
-            p.setPen(QPen(accent,1));p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(rect().adjusted(0,0,-1,-1),4,4);
+        if(hasFocus()||lineEdit()->hasFocus()){
+            QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+            auto accent=QColor(window()->property("accent").toString());
+            p.setPen(QPen(accent.isValid()?accent:theme::rose,1));p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),4,4);
         }
-        // Cover the native focus underline even at fractional DPI.
-        p.fillRect(QRectF(2,height()-3.5,width()-4,3.5),accent);
     }
 };
-
 class BrightnessSlider final:public QSlider {
 public:
     BrightnessSlider():QSlider(Qt::Horizontal){setMinimumHeight(30);}
@@ -36,7 +66,7 @@ public:
         auto accent=QColor(window()->property("accent").toString());
         auto ink=palette().windowText().color();
         auto x=[this](int n){return 8+QStyle::sliderPositionFromValue(minimum(),maximum(),n,width()-16);};
-        int y=height()/2-3;
+        int y=height()/2-(minimum()<0?3:0);
         ink.setAlpha(110);
         p.setPen(QPen(ink,3,Qt::SolidLine,Qt::RoundCap));
         p.drawLine(x(minimum()),y,x(maximum()),y);
@@ -66,7 +96,8 @@ public:
     QCheckBox *mode,*follow;
     Styles alternate;
     bool styleLight;
-    QCheckBox *breaks,*automatic,*doubleBreak,*imageEnabled;
+    QCheckBox *breaks,*automatic,*doubleBreak,*imageEnabled,*sameImageFolder;
+    QLineEdit* imageFolder;
     QSpinBox* minutes;
     QPushButton* back;
     std::function<void()> discard;
@@ -137,6 +168,18 @@ public:
     doubleBreak->setObjectName("doubleBreak");
     doubleBreak->setToolTip("正文按 Enter 开始新段落，方向键跳过段间空行");
     options->addRow("",doubleBreak);
+    sameImageFolder=new Switch("保存在同一文件夹");
+    sameImageFolder->setObjectName("sameImageFolder");
+    options->addRow("图片文件夹",sameImageFolder);
+    imageFolder=new QLineEdit("images");
+    imageFolder->setObjectName("imageFolder");
+    imageFolder->setValidator(new QRegularExpressionValidator(QRegularExpression(R"re([^<>:"/\\|?*]+)re"),imageFolder));
+    auto childLabel=new QLabel("子文件夹名：");
+    auto childRow=new QHBoxLayout;childRow->addWidget(childLabel);childRow->addWidget(imageFolder,1);
+    options->addRow("",childRow);
+    connect(sameImageFolder,&QCheckBox::toggled,imageFolder,[imageFolder=imageFolder,childLabel](bool on){
+        imageFolder->setEnabled(!on);childLabel->setEnabled(!on);
+    });
     separatorRow();
     automatic=new Switch("自动保存");
     automatic->setObjectName("autoSetting");
@@ -177,7 +220,7 @@ public:
     options->addRow(keyTitle,keys);
     options->setAlignment(keyTitle,Qt::AlignTop);
     separatorRow();
-    options->addRow("版本",new QLabel("camelliaMd  0.1.23    ·    Windows x64"));
+    options->addRow("版本",new QLabel("camelliaMd  0.2.0    ·    Windows x64"));
     pages->addWidget(general);
     auto fonts=new QWidget;
     auto fontPanel=new QVBoxLayout(fonts);
@@ -201,14 +244,8 @@ public:
     colorsRow->addWidget(accent);colorsRow->addWidget(chooseColor);
     appearanceForm->addRow("强调色",colorsRow);
     connect(chooseColor,&QPushButton::clicked,this,[=,this]{
-        QColorDialog dialog(accent->text().isEmpty()?theme::rose:QColor(accent->text()),this);
-        dialog.setWindowTitle("强调色");
-        dialog.setOption(QColorDialog::DontUseNativeDialog);
-        for(auto label:dialog.findChildren<QLabel*>()){
-            auto text=label->text();
-            if(text.remove('&').contains("HTML",Qt::CaseInsensitive)) label->setText("He&x");
-        }
-        if(dialog.exec()==QDialog::Accepted) accent->setText(dialog.selectedColor().name());
+        auto value=chooseColorDialog(this,accent->text().isEmpty()?theme::rose:QColor(accent->text()),"强调色");
+        if(value.isValid())accent->setText(value.name());
     });
     imagePath=new QLineEdit(bg.file);
     imagePath->setObjectName("wallpaper");
@@ -310,7 +347,7 @@ public:
     const auto linkColor=theme::ink(QColor("#66ccff"),light).name();
     about->setText(QString(
         "<p>本程序为【山茶花】系列作品</p>"
-        "<p>camelliaMd &nbsp; 0.1.23 &nbsp; · &nbsp; Windows x64</p>"
+        "<p>camelliaMd &nbsp; 0.2.0 &nbsp; · &nbsp; Windows x64</p>"
         "<p>离线 Markdown 编辑器</p>"
         "<p>Qt Widgets &nbsp; / &nbsp; MD4C &nbsp; / &nbsp; MicroTeX &nbsp; / &nbsp; Mermaid &nbsp; / &nbsp; Tree-sitter</p>"
         "<p>第三方许可见程序目录中的 <a style='color:%1' href='%2'>licenses</a> 文件夹。</p>"
@@ -371,8 +408,13 @@ public:
     panel->addLayout(form);
     auto family=new FontChoice;
 
-    family->setObjectName("family");
-    form->addRow("字体",family);
+    auto fontTitle=new QLabel("字体");fontTitle->setStyleSheet("font-size:17px;font-weight:600;");
+    form->addRow(fontTitle);
+    family->setObjectName("family");family->setMinimumContentsLength(8);family->setMinimumWidth(105);
+    auto sameBody=new Switch("同正文"),sameUI=new Switch("同界面");
+    sameBody->setObjectName("sameBody");sameUI->setObjectName("sameUI");
+    auto familyRow=new QHBoxLayout;familyRow->setSpacing(6);familyRow->addWidget(family,1);familyRow->addWidget(sameBody);familyRow->addWidget(sameUI);
+    form->addRow("字体",familyRow);
     auto colors=new QHBoxLayout;
     auto color=new QLineEdit;
     color->setObjectName("hex");
@@ -393,9 +435,12 @@ public:
     preview->setAlignment(Qt::AlignCenter);
     preview->setMinimumHeight(108);
     panel->addWidget(preview);
-    auto note=new QLabel;
-    note->setWordWrap(true);
-    panel->addWidget(note);
+    auto paragraphRule=new QFrame;paragraphRule->setFixedHeight(1);paragraphRule->setObjectName("settingsRule");
+    panel->addWidget(paragraphRule);
+    auto paragraphTitle=new QLabel("段落");paragraphTitle->setStyleSheet("font-size:17px;font-weight:600;");
+    panel->addWidget(paragraphTitle);
+    auto indent=new Switch("首行缩进两个全角字符");
+    indent->setObjectName("paragraphIndent");panel->addWidget(indent);
     panel->addStretch();
     auto command=[&](QString label){
         auto b=new NavigationButton(label,light,false,true);
@@ -415,11 +460,15 @@ public:
         auto spec=specs[i];
         auto body=styles.value(Body);
         auto s=styles.value(i);
-        auto font=body.font(QFont("Microsoft YaHei UI",12));
-        if(i==Code) font.setFamily("Consolas");
+        auto resolved=resolve(styles,uiFont->currentFont().family());
+        int mode=fontSource(s,i);
+        auto font=QFont(resolved.value(i).family,12);
+        sameBody->setEnabled(i!=Body);sameBody->setChecked(mode==1);
+        sameUI->setChecked(mode==2);family->setEnabled(mode==0);
+        indent->setChecked(s.indent);
         if(spec.bold) font.setBold(true);
         if(spec.italic) font.setItalic(true);
-        font=s.font(font);
+        font=resolved.value(i).font(font);
         auto ink=s.color;
         if(!ink.isValid()) ink=spec.color?theme::ink(QColor(spec.color),styleLight):body.color;
         if(!ink.isValid()) ink=theme::ink(Qt::white,styleLight);
@@ -427,7 +476,7 @@ public:
         bold->setChecked(font.bold());italic->setChecked(font.italic());
         color->setText(ink.name());
         preview->setText(i==Code?"int main() { return 0; }":"山茶花开  Camellia 123");
-        note->setText(i==Code?"自定义代码块文字颜色会统一语法颜色。恢复默认值可重新使用语法配色。":"仅影响当前主题的显示，Markdown 源码保持不变。");
+        pick->setToolTip(i==Code?"自定义代码块颜色会关闭语法配色；恢复默认可重新启用。":"选择文字颜色");
         loading=false;
     };
     auto update=[=,this]{
@@ -435,7 +484,7 @@ public:
         bool valid=color->hasAcceptableInput();
         color->setToolTip(valid?QString():QString("请输入 #RRGGBB 格式的颜色"));
         if(!valid) return;
-        auto f=family->currentFont();
+        auto f=QFont(resolve(styles,uiFont->currentFont().family()).value(list->currentRow()).family,15);
         f.setPointSize(15);f.setBold(bold->isChecked());f.setItalic(italic->isChecked());
         preview->setFont(f);
         preview->setStyleSheet(QString("color:%1;background:%2;border-radius:6px;")
@@ -443,7 +492,7 @@ public:
     };
     QObject::connect(list,&QListWidget::currentRowChanged,this,[=,this]{show();update();});
     QObject::connect(family,&QFontComboBox::currentFontChanged,this,[=,this](const QFont& f){
-        if(!loading){styles[list->currentRow()].family=f.family();update();}
+        if(!loading&&family->isEnabled()){auto& s=styles[list->currentRow()];s.family=f.family();s.fontSource=0;update();}
     });
     QObject::connect(bold,&QCheckBox::toggled,this,[=,this](bool v){
         if(!loading){styles[list->currentRow()].bold=v;update();}
@@ -456,21 +505,21 @@ public:
         if(color->hasAcceptableInput()) styles[list->currentRow()].color=QColor(color->text());
         update();
     });
-    auto palette=new QWidget;
-    auto swatches=new QGridLayout(palette);
-    swatches->setContentsMargins(0,0,0,0);
-    int k=0;
-    for(QString hex:{"#ffffff","#aaaaaa","#383838","#000000","#66ccff","#88abda",
-        "#5aa4ae","#41b349","#f0a1a8","#b0a4e3","#ff8800","#13578a"}){
-        auto swatch=new QPushButton;
-        swatch->setToolTip(hex);
-        swatch->setStyleSheet("background:"+hex+";border:1px solid #888;border-radius:3px;min-height:22px;");
-        swatches->addWidget(swatch,k/6,k%6);++k;
-        connect(swatch,&QPushButton::clicked,this,[color,hex]{color->setText(hex);});
-    }
-    panel->insertWidget(1,palette);
-    palette->hide();
-    connect(pick,&QPushButton::clicked,this,[palette]{palette->setVisible(palette->isHidden());});
+    auto inherit=[=,this](int mode,bool on){
+        if(loading||list->currentRow()<0)return;
+        auto& s=styles[list->currentRow()];
+        if(on){s.fontSource=mode;}
+        else if(fontSource(s,list->currentRow())==mode){s.fontSource=0;s.family=family->currentFont().family();}
+        show();update();
+    };
+    connect(sameBody,&QCheckBox::toggled,this,[inherit](bool v){inherit(1,v);});
+    connect(sameUI,&QCheckBox::toggled,this,[inherit](bool v){inherit(2,v);});
+    connect(indent,&QCheckBox::toggled,this,[=,this](bool on){if(!loading&&list->currentRow()>=0)styles[list->currentRow()].indent=on;});
+    connect(uiFont,&QFontComboBox::currentFontChanged,this,[=]{show();update();});
+    connect(pick,&QPushButton::clicked,this,[=,this]{
+        auto value=chooseColorDialog(this,QColor(color->text()),"文字颜色");
+        if(value.isValid())color->setText(value.name());
+    });
     QObject::connect(reset,&QPushButton::clicked,this,[=,this]{
         styles.remove(list->currentRow());show();update();
     });

@@ -33,7 +33,7 @@ void Window::buildStatusBar(){
     auto less=button("−","zoomOut");
     auto slider=new appearance::BrightnessSlider;
     slider->setObjectName("zoomSlider");
-    slider->setFixedSize(122,26);slider->setMinimumHeight(24);
+    slider->setMinimumHeight(0);slider->setFixedSize(122,20);
     slider->setRange(50,250);slider->setValue(100);
     statusBar()->addPermanentWidget(slider);
     auto more=button("＋","zoomIn");
@@ -91,11 +91,12 @@ void Window::pickEncoding(int mode){
     list->setFocusPolicy(Qt::NoFocus);
     list->setVerticalScrollBar(new EditorScrollBar(list));
     caption->skip->setVisible(false);input->clear();
-    input->setPlaceholderText(mode==0?"选择操作":mode==1?"选择重新打开的编码":"选择保存编码");
+    input->setPlaceholderText(mode==3?"选择 Tab 转换方式":mode==0?"选择操作":mode==1?"选择重新打开的编码":"选择保存编码");
     if(!mode){
         list->addItems({tr("通过编码重新打开"),tr("通过编码保存")});
         if(path.isEmpty()) list->item(0)->setFlags(Qt::NoItemFlags);
-    }else list->addItems(encodings.mid(1));
+    }else if(mode==3)list->addItems({"正文开头 Tab → 四个空格","正文开头四个空格 → Tab","正文中间和末尾 Tab → &#9;","代码块开头 Tab → 四个空格","代码块开头四个空格 → Tab"});
+    else list->addItems(encodings.mid(1));
     QColor accent(property("accent").toString());
     list->setStyleSheet(QString("QListWidget{background:transparent;color:%1;border:1px solid %2;outline:0;}"
         "QListWidget::item{padding:8px;} QListWidget::item:selected{background:%2;color:%3;}"
@@ -118,6 +119,7 @@ void Window::acceptEncoding(){
     endPicker();
     if(!mode){pickEncoding(action);return;}
     edit->setFocus();
+    if(mode==3){edit->convertTabs(action);return;}
     changeEncoding(E(action),mode==1);
 }
 void Window::changeEncoding(E codec,bool reopen) try{
@@ -137,7 +139,7 @@ void Window::changeEncoding(E codec,bool reopen) try{
     path=QFileInfo(target).absoluteFilePath();
     edit->setBase(QFileInfo(path).absolutePath());
     static_cast<Outline*>(regions[2])->files->setDocument(path);
-    edit->document()->setModified(false);updateAccess();status();
+    edit->document()->setModified(false);updateAccess();broadcastSaved();status();
     statusBar()->showMessage("已保存为 "+encodings[int(codec)],3000);
 }catch(...){
     QMessageBox::warning(this,"转换失败","目标编码无法保留全部字符，或文件无法写入。原文件未修改。");
@@ -169,6 +171,11 @@ QIcon systemGlyph(int code,bool light){
     p.drawText(pix.rect(),Qt::AlignCenter,QString(QChar(code)));
     return QIcon(pix);
 }
+}
+void Window::updateWordCount(){
+    if(!words)return;
+    auto text=source();
+    words->setText("字数 "+countCharacters(countMarkup?text:plainContent(text))+(countMarkup?"（含标注）":"（不含标注）"));
 }
 void Window::populateInformation(QWidget* host){
     if(host->layout()){
@@ -357,7 +364,7 @@ bool Window::relocate(QString destination,bool carry,bool copy) try{
     history=visits;history.save(historyFile);
     path=target;edit->setBase(destination);
     static_cast<Outline*>(regions[2])->files->setDocument(path);
-    edit->project();status();
+    edit->project();broadcastSaved();status();
     if(!retained.isEmpty()) warn("以下资源仍保留原件：\n"+retained.join("\n"));
     if(page) page->back->click();
     return true;

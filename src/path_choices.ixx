@@ -11,7 +11,7 @@ export {
 class PathChoices final:public QListWidget {
     QPlainTextEdit* editor;
     int start=0,finish=0;
-    bool latex=false;
+    bool latex=false, preparing=false;
     QPixmap surface;
     void paintEvent(QPaintEvent* event) override{
         if(!surface.isNull()){
@@ -53,6 +53,7 @@ public:
         setVerticalScrollBar(new EditorScrollBar(this));
         setTextElideMode(Qt::ElideMiddle);
         setMouseTracking(true);
+        viewport()->setAutoFillBackground(false);
         connect(this,&QListWidget::itemClicked,this,[this]{acceptItem();});
         connect(owner->verticalScrollBar(),&QScrollBar::valueChanged,this,&QWidget::hide);
         hide();
@@ -68,6 +69,8 @@ public:
         }
     }
     void suggest(const QString& base,bool light){
+        if(preparing)return;
+        QScopedValueRollback<bool> guard(preparing,true);
         hide();
         auto c=editor->textCursor();
         if(!editor->hasFocus()||c.hasSelection()||c.block().userState()>0||
@@ -88,16 +91,15 @@ public:
             if(!count()) return;
             finish=c.position();start=c.block().position()+from;
         }else{
-            if(base.isEmpty()) return;
-            static const QRegularExpression link(R"(\[[^\]\n]*\]\(((?:\.\.?/)[^()\\:\n?#]*)$)");
+            static const QRegularExpression link(R"(\[[^\]\n]*\]\(((?:\.\.?/|[A-Za-z]:/)[^()\\\n?#]*)$)");
             auto m=link.match(before);
             if(!m.hasMatch()||before.left(m.capturedStart()).count('\x60')%2) return;
             auto path=m.captured(1);
             int slash=path.lastIndexOf('/');
             auto prefix=QUrl::fromPercentEncoding(path.mid(slash+1).toUtf8());
             auto dirName=QUrl::fromPercentEncoding(path.left(slash+1).toUtf8());
-            if(dirName.contains(':')||dirName.contains('\\')) return;
-            QDir dir(QDir(base).absoluteFilePath(dirName));
+            if(!QDir::isAbsolutePath(dirName)&&base.isEmpty())return;
+            QDir dir(QDir::isAbsolutePath(dirName)?dirName:QDir(base).absoluteFilePath(dirName));
             auto entries=dir.entryInfoList(QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot|QDir::Hidden,QDir::Name|QDir::IgnoreCase);
             clear();
             for(auto& entry:entries){
@@ -111,7 +113,7 @@ public:
         auto accent=QColor(editor->window()->property("accent").toString());
         if(!accent.isValid()) accent=theme::rose;
         setStyleSheet(QString("QListWidget{background:transparent;color:%1;border:1px solid #888;outline:0;}"
-                              "QListWidget::item{padding:5px;} QListWidget::item:selected{background:%2;color:%3;}")
+                              "QListWidget QWidget{background:transparent;} QListWidget::item{padding:5px;background:transparent;} QListWidget::item:selected{background:%2;color:%3;}")
                       .arg(light?"#243342":"white",accent.name(),accent.lightness()>140?"#171717":"white"));
         setCurrentRow(0);
         auto rect=editor->cursorRect();

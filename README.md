@@ -7,7 +7,7 @@
 > **关于项目的诞生**  
 > 本项目的主要程序代码、界面实现、构建脚本和测试均由 **ChatGPT（OpenAI）** 完成。项目发起者 [yukigamau](https://github.com/yukigamau) 提出需求、设计方向及使用反馈，并负责项目维护。camelliaMd 是一次人与 AI 共同开发完整桌面软件的实践。
 
-- 当前版本 **0.1.23**
+- 当前版本 **0.2.0**
 - 平台 Windows x64
 - 项目许可证 [MIT](LICENSE)
 
@@ -15,8 +15,10 @@
 
 - **同区实时渲染**。正文、标题、列表、引用、链接、表格及图片在同一编辑区展示，保留 Markdown 原文与编辑能力。
 - **公式和图表**。支持 LaTeX 行内及独立公式、Mermaid 流程图，按需使用本地渲染进程。
-- **代码编辑**。C++、Python、JavaScript 语法高亮，行内代码与代码块边框、复制按钮及四空格宽 Tab。
+- **代码编辑**。C++、Python、JavaScript、Mermaid 语法高亮，行内代码与代码块边框、复制按钮、Tab 输入及转换。
+- **多窗口编辑**。同一文档可在多个窗口同步编辑，新建文档不影响原有窗口；底栏提供实时字数统计。
 - **文档导航**。大纲、文件侧栏、搜索、最近文件与收藏，支持相对路径和 LaTeX 补全。
+- **图片处理**。支持本地文件和剪贴板图片粘贴、相对及绝对路径、按需保存网络图片，以及图片和公式 PNG/SVG 导出。
 - **个性化外观**。深浅主题、系统跟随、玫红强调色、字体、组件样式、背景图片与亚克力效果。
 - **文件管理**。自动保存、撤销重做、编码转换、只读保护、文件移动与本地资源复制。
 - **Windows 集成**。安装向导、卸载程序、Markdown 文件图标及“打开方式”注册。
@@ -39,6 +41,7 @@
 | Ctrl+Shift+8 | 切换换行标记 |
 | Ctrl+滚轮 | 缩放 |
 | Ctrl+0 | 恢复 100% 缩放 |
+| Alt+= | 插入公式 |
 | Ctrl+S | 保存 |
 
 详细操作、格式支持范围及数据存储说明见 [使用指南](PORTABLE.md)。开发记录和验证边界见 [PROGRESS.md](PROGRESS.md)。
@@ -48,7 +51,7 @@
 在项目根目录启动 PowerShell，选择一个尚不存在的构建目录。工具不会覆盖现有目录。
 
 ```powershell
-.\tools\release.cmd v0.1.23
+.\tools\release.cmd v0.2.0
 ```
 
 依次调用 CMake、Ninja、Cargo、CTest、tools/package.py 和 tools/verify.py。成功后，ZIP 保存在 release/，metrics.json、portable-ui.png 和 Testing/Temporary/LastTest.log 在 out/ 下的对应构建目录中。验证会创建一个含中文及空格的解压目录，启动并关闭开始页及示例，再用单独的副本执行界面测试。请在可交互的 Windows 会话运行。

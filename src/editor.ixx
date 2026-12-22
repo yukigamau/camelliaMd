@@ -6,6 +6,7 @@ export import :appearance;
 export import :backdrop;
 export import :highlight;
 export import :path_choices;
+export import :editing;
 
 export {
 
@@ -75,13 +76,27 @@ class Editor final : public QPlainTextEdit {
     void pump();
     void finished(bool ok);
     QImage fetch(const QString& key);
-    Preview paragraph(QString source,int width,int number=-1);
+    Preview paragraph(QString source,int width,int number=-1,bool indentFirst=true);
     void paintEvent(QPaintEvent*) override;
     void changeEvent(QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void contextMenuEvent(QContextMenuEvent*) override;
+    void insertImagePath(QString path);
+    void exportAt(QTextBlock block);
+    void normalizeLists(QTextCursor& cursor);
 public:
-    bool doubleBreak=true;
+    void insertFromMimeData(const QMimeData*) override;
+    bool canInsertFromMimeData(const QMimeData*) const override;
+    bool doubleBreak=true, literalTab=true;
+    bool imageInSameFolder=false;
+    QString imageFolder="images";
+    std::function<bool()> ensureSaved;
+    void insertFormula();
+    void convertTabs(int operation);
+    void convertFormulaMarks();
+    const QString& basePath() const{return base;}
+    bool sourceMode() const{return highlight->sourceMode;}
     Backdrop* backdrop=nullptr;
     QTextBlock topBlock() const{return firstVisibleBlock();}
     explicit Editor(QWidget* parent=nullptr);

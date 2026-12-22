@@ -11,7 +11,18 @@ export import :caption;
 export {
 class Window final:public QMainWindow {
     cam::Document file;
-    QString path,historyFile;
+    QString path,historyFile,settingsPath,profileOverride;
+    struct Shared {QList<Window*> views;bool syncing=false;};
+    std::shared_ptr<Shared> session=std::make_shared<Shared>();
+    void detachSession();
+    void broadcastChange(int pos,int removed,int added);
+    void broadcastSaved();
+    Window* newWindow(bool same=false);
+    bool hasDocument() const;
+    bool countMarkup=true;
+    QToolButton* words=nullptr;
+    QTimer countTimer;
+    void updateWordCount();
     QToolButton* encodingButton;
     void populateInformation(QWidget*);
     void pickEncoding(int mode=0);
@@ -49,6 +60,7 @@ class Window final:public QMainWindow {
 public:
     Editor *edit;
     explicit Window(QString ini={});
+    ~Window() override;
     bool load(const QString& target,cam::Encoding codec=cam::Encoding::Auto);
     bool save(QString target);
     bool relocate(QString destination,bool carry,bool copy);

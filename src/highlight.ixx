@@ -84,7 +84,7 @@ public:
     appearance::Style code;
     QFont codeFont(const QFont& font) const {
         QFont result=font;
-        result.setFamily("Consolas");
+        if(code.family.isEmpty()) result.setFamily("Consolas");
         result=code.font(result);
         if(!code.family.isEmpty()) return result;
         result.setStyleStrategy(QFont::NoFontMerging);
@@ -105,7 +105,7 @@ public:
            (m.captured(1).startsWith('~')==bool(state&8)) && m.capturedLength(1)>=(state>>5)))){
             QString lang=m.captured(2).toLower();
             int id=(lang=="cpp"||lang=="c++"||lang=="cxx")?1:(lang=="python"||lang=="py")?2:
-                   (lang=="javascript"||lang=="js")?3:(lang=="html"||lang=="xml"||lang=="htm")?5:4;
+                   (lang=="javascript"||lang=="js")?3:(lang=="html"||lang=="xml"||lang=="htm")?5:lang=="mermaid"?6:4;
             setCurrentBlockState(state?0:id+(m.captured(1).startsWith('~')?8:0)+int(m.capturedLength(1))*32);
             setFormat(0,text.size(),theme::ink(QColor("#9a9a9a"),light));
             return;
@@ -148,7 +148,9 @@ public:
         base.setFont(codeFont(document()->defaultFont()));
         base.setForeground(code.color.isValid()?code.color:theme::ink(QColor("#ffffff"),light));
         setFormat(0,text.size(),base);
-        if(!code.color.isValid()) highlightTokens(text,state,id,base);
+        if(!code.color.isValid()){
+            if(id==6) mermaid(text,base);else highlightTokens(text,state,id,base);
+        }
         if(id==5) markup(text);else swatches(text);
         // Keep non-ASCII runs in the normal font, even in unknown languages
         // and continued comments. Do not split UTF-16 surrogate pairs.
@@ -180,7 +182,8 @@ private:
     void markup(const QString& text){
         auto tint=[&](int start,int n,const char* color){
             for(int i=start;i<start+n;++i){
-                auto fmt=format(i);fmt.setForeground(theme::ink(QColor(color),light));setFormat(i,1,fmt);
+                auto fmt=format(i);if(fmt.boolProperty(QTextFormat::UserProperty))continue;
+                fmt.setForeground(theme::ink(QColor(color),light));setFormat(i,1,fmt);
             }
         };
         static const QRegularExpression tags(R"re(<!--.*?-->|</?([a-zA-Z][\w:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>)re");
@@ -202,6 +205,17 @@ private:
         auto refs=entities.globalMatch(text);
         while(refs.hasNext()){auto m=refs.next();tint(m.capturedStart(),m.capturedLength(),"#b5cea8");}
         swatches(text);
+    }
+    void mermaid(const QString& text,const QTextCharFormat& base){
+        auto tint=[&](const QRegularExpression& pattern,const char* color){
+            auto matches=pattern.globalMatch(text);
+            auto f=base;f.setForeground(theme::ink(QColor(color),light));
+            while(matches.hasNext()){auto m=matches.next();setFormat(m.capturedStart(),m.capturedLength(),f);}
+        };
+        tint(QRegularExpression(R"(\b(graph|flowchart|subgraph|end|direction|classDef|class|style|linkStyle|click|TB|TD|BT|LR|RL)\b)"),"#569cd6");
+        tint(QRegularExpression(R"((?:-->|---|==>|-.->|<--|--|==|[\[\]{}()|]))"),"#5aa4ae");
+        tint(QRegularExpression(R"re("[^"]*"|'[^']*'|\|[^|]*\|)re"),"#ce9178");
+        tint(QRegularExpression(R"(%%.*$)"),"#6a9955");
     }
     void highlightTokens(const QString& text,int state,int id,const QTextCharFormat& base) {
         if(id>3||text.size()>65536) return;

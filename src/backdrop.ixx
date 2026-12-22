@@ -12,13 +12,15 @@ struct Backdrop {
     QImage image,plain,frost;
     bool light=false;
     void load(QSettings& settings,bool white){
+        auto previousFile=file;bool previousEnabled=enabled,previousLight=light;int previousBrightness=brightness;
         light=white;
         enabled=settings.value("view/imageEnabled",true).toBool();
         file=settings.value("view/image").toString();
         accent=settings.value("view/accent").toString();
         brightness=qBound(-100,settings.value("view/brightness").toInt(),100);
         for(int i=0;i<4;++i) glass[i]=settings.value("view/blur"+QString::number(i),i<2).toBool();
-        readImage();
+        if(previousFile!=file||previousEnabled!=enabled||(enabled&&!file.isEmpty()&&image.isNull()))readImage();
+        else if(previousLight!=light||previousBrightness!=brightness){plain={};frost={};}
     }
     void readImage(){
         plain={};frost={};image={};

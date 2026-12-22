@@ -41,7 +41,7 @@ target_compile_definitions(camelliaRender PRIVATE QT_NO_KEYWORDS)
 add_test(NAME rendering.pixels COMMAND camelliaRender --probe)
 target_sources(sitter PRIVATE grammar/cpp/parser.c grammar/python/parser.c grammar/javascript/parser.c)
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
-add_library(editor STATIC src/inline_paint.cpp src/file_actions.cpp src/table_edit.cpp src/editor.cpp src/window.cpp src/outline.cpp)
+add_library(editor STATIC src/inline_paint.cpp src/file_actions.cpp src/table_edit.cpp src/editor.cpp src/window.cpp src/outline.cpp src/media.cpp)
 target_sources(editor PUBLIC FILE_SET CXX_MODULES FILES
     src/ui.ixx
     src/app_resources.ixx
@@ -49,6 +49,7 @@ target_sources(editor PUBLIC FILE_SET CXX_MODULES FILES
     src/backdrop.ixx
     src/caption.ixx
     src/editor.ixx
+    src/editing.ixx
     src/files_view.ixx
     src/font_choice.ixx
     src/highlight.ixx
@@ -70,7 +71,8 @@ target_sources(editor PUBLIC FILE_SET CXX_MODULES FILES
     src/ui_font.ixx
     src/window.ixx
 )
-target_link_libraries(editor PUBLIC document sitter Qt6::Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Network)
+target_link_libraries(editor PUBLIC document sitter Qt6::Widgets Qt6::Network Qt6::Svg)
 get_target_property(qmake_exe Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(qt_bin "${qmake_exe}" DIRECTORY)
 configure_file("${qt_bin}/../translations/qtbase_zh_CN.qm" "${CMAKE_BINARY_DIR}/qtbase_zh_CN.qm" COPYONLY)
@@ -87,6 +89,7 @@ if(BUILD_TESTING)
     add_executable(gui_tests tests/gui.cpp resource/camellia.rc)
     target_link_libraries(gui_tests PRIVATE editor Qt6::Test)
     add_dependencies(gui_tests camelliaRender camelliaScript)
+    add_test(NAME editor.v020 COMMAND gui_tests --v020)
     add_test(NAME editor.native-code COMMAND gui_tests --native-code)
     add_test(NAME editor.code COMMAND gui_tests -platform offscreen --code)
     add_test(NAME editor.breaks COMMAND gui_tests --breaks)

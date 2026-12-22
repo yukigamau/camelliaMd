@@ -26,6 +26,7 @@ class Outline final:public QWidget {
     void expandLevels();
 public:
     FilesView* files;
+    std::function<void()> newWindow;
     explicit Outline(Editor* editor);
     void rebuild();
 };

@@ -65,7 +65,14 @@ Outline::Outline(Editor* e):edit(e){
     tabs->setObjectName("viewTabs");
     tabs->addTab("大纲");tabs->addTab("文件");
     tabs->setDrawBase(false);tabs->setExpanding(false);
-    panel->addWidget(tabs);
+    auto tabRow=new QHBoxLayout;
+    tabRow->setContentsMargins(0,0,0,0);tabRow->setSpacing(3);
+    tabRow->addWidget(tabs);
+    auto duplicate=new QToolButton;
+    duplicate->setObjectName("newWindow");duplicate->setText("新建窗口");
+    duplicate->setToolTip("在新窗口中编辑同一份文档");
+    tabRow->addWidget(duplicate);tabRow->addStretch();panel->addLayout(tabRow);
+    connect(duplicate,&QToolButton::clicked,this,[this]{if(newWindow)newWindow();});
     auto stack=new QStackedWidget;
     panel->addWidget(stack);
     auto headings=new QWidget;
@@ -157,7 +164,8 @@ void Outline::rebuild(){
         if(m.hasMatch()){
             level=m.capturedLength(1);
             label=s.mid(m.capturedEnd()).remove(closing).trimmed();
-        }else if(b.next().isValid()&&!s.startsWith("    ")&&!s.trimmed().startsWith('>')&&
+        }else if(b.next().isValid()&&editing::indent(s)<4&&!s.trimmed().startsWith('>')&&
+                 !editing::ordered.match(s).hasMatch()&&!editing::bullet.match(s).hasMatch()&&!editing::circled.match(s).hasMatch()&&
                  setext.match(b.next().text()).hasMatch()){
             level=b.next().text().contains('=')?1:2;
             label=s.trimmed();lines=2;

@@ -124,8 +124,9 @@ subprocess.run([mirror/"gui_tests.exe","--dpi"],env=env,cwd=mirror,check=True,ti
 subprocess.run([mirror/"gui_tests.exe","--native-code"],env=env,cwd=mirror,check=True,timeout=15)
 subprocess.run([mirror/"gui_tests.exe","--style"],env=env,cwd=mirror,check=True,timeout=15)
 subprocess.run([mirror/"gui_tests.exe","--resize"],env=env,cwd=mirror,check=True,timeout=15)
-for arg in ("--projection","--information","--start","--controls","--writing","--fontmath","--caption","--preferences","--appearance","--preedit","--breaks","--navigation"):
+for arg in ("--v020","--projection","--information","--start","--controls","--writing","--fontmath","--caption","--preferences","--appearance","--preedit","--breaks","--navigation"):
     subprocess.run([mirror/"gui_tests.exe",arg],env=env,cwd=mirror,check=True,timeout=20)
+shutil.copyfile(mirror/"v020-font-inheritance.png",build/"portable-v020-font-inheritance.png")
 for view in ("active-math","markup","compact","table","script","encoding","info","start","html","hex","choice-scroll","submenu","restored","task","latex-list","accent","header","scroll","glass-light","files","glass","general","writing","paths","components","colors","formulas","about","typeface","caption","acrylic","history","resume","wallpaper","light","zoom","maximized","appearance","breaks","source","settings","outline","menu"):
     shutil.copyfile(mirror/(view+"-ui.png"),build/("portable-"+view+".png"))
 shutil.copyfile(mirror/"style-ui.png",build/"portable-style.png")

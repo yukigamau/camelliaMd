@@ -19,7 +19,7 @@ struct Sink {
         auto& sink = *static_cast<Sink*>(data);
         try {
             sink.events.push_back({kind,type,size ? std::string(p,size) : std::string{},level});
-            if(kind==Event::content && type==MD_TEXT_LATEXMATH && p && size){
+            if(kind==Event::content && p && size){
                 auto offset=reinterpret_cast<size_t>(p)-reinterpret_cast<size_t>(sink.source.data());
                 if(offset<sink.source.size()&&size<=sink.source.size()-offset) sink.events.back().offset=offset;
             }

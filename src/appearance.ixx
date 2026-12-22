@@ -23,6 +23,9 @@ struct Style {
     QString family;
     QColor color;
     std::optional<bool> bold,italic;
+    int fontSource=-1; // -1 legacy, 0 explicit, 1 body, 2 UI
+    bool indent=false;
+    bool operator==(const Style&) const=default;
     QFont font(QFont base) const {
         if(!family.isEmpty()) base.setFamily(family);
         if(bold) base.setBold(*bold);
@@ -31,6 +34,19 @@ struct Style {
     }
 };
 using Styles=QHash<int,Style>;
+inline int fontSource(const Style& s,int role){
+    if(s.fontSource>=0) return role==Body&&s.fontSource==1?2:s.fontSource;
+    return s.family.isEmpty()?(role==Body?2:1):0;
+}
+inline Styles resolve(Styles values,QString ui){
+    auto body=values.value(Body);
+    QString bodyFamily=fontSource(body,Body)==2||body.family.isEmpty()?ui:body.family;
+    for(int i=0;i<Count;++i){
+        auto& s=values[i];int mode=fontSource(s,i);
+        if(mode==1)s.family=bodyFamily;else if(mode==2)s.family=ui;
+    }
+    return values;
+}
 inline bool exportStyles(const QString& file,const Styles& values){
     QJsonObject rows;
     for(auto it=values.begin();it!=values.end();++it){
@@ -40,6 +56,8 @@ inline bool exportStyles(const QString& file,const Styles& values){
         if(s.color.isValid()) row["color"]=s.color.name();
         if(s.bold) row["bold"]=*s.bold;
         if(s.italic) row["italic"]=*s.italic;
+        if(s.fontSource>=0) row["fontSource"]=s.fontSource;
+        if(s.indent) row["indent"]=true;
         rows[specs[it.key()].key]=row;
     }
     QSaveFile out(file);
@@ -65,6 +83,8 @@ inline bool importStyles(const QString& file,Styles& values){
         for(auto key:{"bold","italic"}) if(row.contains(key)&&!row[key].isBool()) return false;
         if(row.contains("bold")) s.bold=row["bold"].toBool();
         if(row.contains("italic")) s.italic=row["italic"].toBool();
+        if(row.contains("fontSource")){s.fontSource=row["fontSource"].toInt(-1);if(s.fontSource<0||s.fontSource>2)return false;}
+        if(row.contains("indent")){if(!row["indent"].isBool())return false;s.indent=row["indent"].toBool();}
         next.insert(i,s);
     }
     if(!rows.isEmpty()) return false;
@@ -79,11 +99,12 @@ inline Styles load(const QString& path,bool light){
     for(int i=0;i<Count;++i){
         if(!ini.contains(specs[i].key)) continue;
         const auto v=ini.value(specs[i].key).toStringList();
-        if(v.size()!=4) continue;
+        if(v.size()!=4&&v.size()!=6) continue;
         Style s;
         s.family=v[0];s.color=QColor(v[1]);
         if(!v[2].isEmpty()) s.bold=v[2]=="1";
         if(!v[3].isEmpty()) s.italic=v[3]=="1";
+        if(v.size()==6){s.fontSource=v[4].toInt();s.indent=v[5]=="1";}
         result.insert(i,s);
     }
     return result;
@@ -95,7 +116,7 @@ inline bool save(const QString& path,bool light,const Styles& styles){
     auto flag=[](std::optional<bool> v)->QString{return v?(*v?"1":"0"):"";};
     for(auto it=styles.cbegin();it!=styles.cend();++it){
         const auto& s=it.value();
-        ini.setValue(specs[it.key()].key,QStringList{s.family,s.color.isValid()?s.color.name():QString(),flag(s.bold),flag(s.italic)});
+        ini.setValue(specs[it.key()].key,QStringList{s.family,s.color.isValid()?s.color.name():QString(),flag(s.bold),flag(s.italic),QString::number(s.fontSource),s.indent?"1":"0"});
     }
     ini.sync();
     return ini.status()==QSettings::NoError;

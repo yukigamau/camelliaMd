@@ -31,7 +31,8 @@ public:
     }
 };
 }
-Window::Window(QString ini){
+Window::Window(QString ini):profileOverride(ini){
+    session->views.append(this);
     if(ini.isEmpty()){
         QDir root(QCoreApplication::applicationDirPath());
         if(root.exists("installed.ini"))
@@ -49,12 +50,14 @@ Window::Window(QString ini){
         migrate(old,ini);
         migrate(old+".history.json",historyFile);
     }else historyFile=ini+".history.json";
+    settingsPath=ini;
     history.load(historyFile);
     autoResume=QSettings(ini,QSettings::IniFormat).value("view/resume",false).toBool();
     const auto uiFamily=QSettings(ini,QSettings::IniFormat).value("view/font",ui::defaultFamily()).toString();
     ui::applyFont(this,uiFamily);
     setWindowFlag(Qt::FramelessWindowHint);
     resize(1160,720);
+    if(auto screen=QGuiApplication::primaryScreen())move(screen->availableGeometry().center()-rect().center());
     setMinimumSize(540,300);
     setWindowIcon(qApp->windowIcon());
     new PopupGlass(this);
@@ -68,6 +71,10 @@ Window::Window(QString ini){
     setMenuWidget(caption);
     name=caption->name;
     QSettings config(ini,QSettings::IniFormat);
+    countMarkup=config.value("view/countMarkup",true).toBool();
+    if(config.value("window/maximized",false).toBool())setWindowState(Qt::WindowMaximized);
+    if(config.value("window/fullscreen",false).toBool())setWindowState(Qt::WindowFullScreen);
+
     autosave.setParent(this);
     autosave.setObjectName("saveTimer");
     autosave.setTimerType(Qt::PreciseTimer);
@@ -89,6 +96,11 @@ Window::Window(QString ini){
     layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
     edit=new Editor;
     auto outline=new Outline(edit);
+    outline->newWindow=[this]{newWindow(true);};
+    edit->ensureSaved=[this]{return !path.isEmpty()||save({});};
+    edit->literalTab=config.value("view/literalTab",true).toBool();
+    edit->imageInSameFolder=config.value("view/imageInSameFolder",false).toBool();
+    edit->imageFolder=config.value("view/imageFolder","images").toString();
     outline->files->open=[this](QString file){
         if(confirm()) load(file);
     };
@@ -115,7 +127,7 @@ Window::Window(QString ini){
     connect(edge,&QScrollBar::valueChanged,inner,&QScrollBar::setValue);
     connect(inner,&QScrollBar::valueChanged,edge,[=,this](int value){
         edge->setValue(value);
-        paper->setContentsMargins(16,qMax(0,14-value*edit->fontMetrics().height()),16,10);
+        // Keep the viewport geometry fixed while scrolling.
         if(!background.image.isNull()) edit->viewport()->update();
         if(value&&welcome) welcome->hide();
     });
@@ -129,7 +141,16 @@ Window::Window(QString ini){
     setCentralWidget(stack);
     setFocusProxy(edit);
     position=new QLabel;
-    statusBar()->addWidget(position,1);
+    statusBar()->addWidget(position);
+    words=new QToolButton;words->setObjectName("wordCount");
+    words->setToolTip("点击切换是否统计 Markdown 标注");words->setCursor(Qt::PointingHandCursor);
+    statusBar()->addWidget(words);statusBar()->addWidget(new QWidget,1);
+    connect(words,&QToolButton::clicked,this,[this]{countMarkup=!countMarkup;QSettings(settingsPath,QSettings::IniFormat).setValue("view/countMarkup",countMarkup);updateWordCount();});
+    countTimer.setSingleShot(true);
+    connect(&countTimer,&QTimer::timeout,this,&Window::updateWordCount);
+    connect(edit->document(),&QTextDocument::contentsChange,this,[this](int pos,int removed,int added){
+        if(removed||added){countTimer.start(75);broadcastChange(pos,removed,added);}
+    });
     buildStatusBar();
     statusBar()->setSizeGripEnabled(false);
     QHash<QAction*,Symbol> symbols;
@@ -140,7 +161,7 @@ Window::Window(QString ini){
         action->setToolTip(label+"  "+key.toString());
         return action;
     };
-    auto blank=add(Symbol::New,"新建",QKeySequence::New,[this]{if(confirm()) load({});});
+    auto blank=add(Symbol::New,"新建",QKeySequence::New,[this]{if(hasDocument())newWindow();else load({});});
     auto open=add(Symbol::Open,"打开",QKeySequence::Open,[settings]{settings->trigger();});
     open->setObjectName("openDocument");
     auto quick=[&](Symbol symbol,QString text,auto fn){
@@ -185,6 +206,21 @@ Window::Window(QString ini){
         a->setToolTip(label+"   "+shortcut.toString());
         return a;
     };
+    auto formula=bar->addAction("公式",this,[this]{edit->insertFormula();});
+    formula->setObjectName("insertFormula");formula->setShortcut(QKeySequence("Alt+="));
+    formula->setToolTip("插入公式  Alt+=");
+    auto convertMath=bar->addAction("转换公式",this,[this]{
+        if(!edit->isReadOnly()&&QMessageBox::question(this,"转换公式","将全文中成对的 AI 式公式标记转换为美元符号标记？")==QMessageBox::Yes)edit->convertFormulaMarks();
+    });
+    convertMath->setObjectName("convertFormula");
+    bar->addSeparator();
+    auto tabs=view("Tab","literalTab",QKeySequence(),[this,ini](bool on){
+        edit->literalTab=on;QSettings(ini,QSettings::IniFormat).setValue("view/literalTab",on);
+    });
+    tabs->setChecked(edit->literalTab);tabs->setToolTip("启用时输入 Tab，关闭时输入四个空格");
+    auto convertTab=bar->addAction("转换 Tab",this,[this]{if(!edit->isReadOnly())pickEncoding(3);});
+    convertTab->setObjectName("convertTabs");
+    bar->addSeparator();
     view("源码","sourceMode",QKeySequence(Qt::CTRL|Qt::Key_Slash),[this](bool on){
         edit->setSourceMode(on);
     });
@@ -236,8 +272,9 @@ Window::Window(QString ini){
     addAction(saveAs);
     auto sample=new QAction("打开示例",this);
     connect(sample,&QAction::triggered,this,[this]{
-        if(confirm()&&load(qApp->applicationDirPath()+"/examples/sample.md")){
-            path.clear();updateAccess();status();
+        auto target=hasDocument()?newWindow():this;
+        if(target->load(qApp->applicationDirPath()+"/examples/sample.md")){
+            target->path.clear();target->edit->setBase({});target->updateAccess();target->status();
         }
     });
     auto apply=[this,symbols,outline,ini](bool isLight,bool reload=true){
@@ -260,7 +297,7 @@ Window::Window(QString ini){
             i.key()->setIcon(toolbar::icon(i.value(),isLight,accent));
 
 
-        setStyleSheet(theme::style(R"(
+        auto sheet=theme::style(R"(
         QWidget#caption {background:#141414;}
         QWidget#caption QLabel,QWidget#caption QCheckBox,QWidget#caption QToolButton {color:#ffffff;background:transparent;}
         QWidget#caption QToolButton:hover {background:#383838;}
@@ -275,7 +312,7 @@ Window::Window(QString ini){
         QWidget#preferences QHeaderView::section {background:transparent;color:#9a9a9a;padding:8px;border:none;border-bottom:1px solid #383838;}
         QTabBar::tab {padding:8px 14px;background:transparent;color:#ffffff;border-bottom:3px solid transparent;}
         QTabBar::tab:hover:!selected {border-bottom-color:#9a9a9a;}
-        QWidget#outline QLabel,QWidget#outline QListWidget {color:#ffffff;}
+        QWidget#outline QLabel,QWidget#outline QListWidget,QToolButton#newWindow {color:#ffffff;}
         QTreeWidget#headings {background:#141414;color:#ffffff;border:none;outline:none;}
         QToolButton#preface {background:#303030;color:#88abda;padding:2px;font-size:16px;}
         QWidget#preferences, QWidget#preferences QWidget {background:#141414;color:#ffffff;}
@@ -321,11 +358,15 @@ Window::Window(QString ini){
         QWidget#preferences,QWidget#preferences QWidget,QWidget#preferences QWidget#side,
         QWidget#preferences QListWidget,QWidget#preferences QListWidget#sections,
         QWidget#preferences QListWidget#sections QWidget {background:transparent;}
-        )")));
+        )"));
+        if(styleSheet()!=sheet){setStyleSheet(sheet);ui::refresh(this,font());}
         update();
-        ui::refresh(this,font());
-        edit->setAppearance(isLight,appearance::load(ini,isLight));
-        outline->rebuild();
+        if(!regions[0]){
+            auto resolved=appearance::resolve(appearance::load(ini,isLight),font().family());
+            bool changed=edit->isLight()!=isLight||edit->componentStyles()!=resolved;
+            edit->setAppearance(isLight,resolved);
+            if(changed)outline->rebuild();
+        }
     };
     auto systemLight=[]{
         auto scheme=qApp->styleHints()->colorScheme();
@@ -344,6 +385,7 @@ Window::Window(QString ini){
     });
     (initial?light:dark)->setChecked(true);
     apply(initial);
+    edit->setZoom(config.value("window/zoom",100).toInt());
     connect(themes,&QActionGroup::triggered,this,[this,apply,ini,light](QAction* action){
         apply(action==light);
         QSettings prefs(ini,QSettings::IniFormat);
@@ -355,6 +397,7 @@ Window::Window(QString ini){
     });
     auto showPrefs=[=,this](int section){
         if(stack->currentWidget()!=body) return;
+        if(QFileInfo::exists(historyFile)) history.load(historyFile);
         endPicker();
         welcome->hide();
         auto original=light->isChecked();
@@ -381,6 +424,9 @@ Window::Window(QString ini){
         });
         caption->preferences(true);
         page->doubleBreak->setChecked(edit->doubleBreak);
+        page->sameImageFolder->setChecked(edit->imageInSameFolder);
+        page->imageFolder->setText(edit->imageFolder);
+        page->imageFolder->setEnabled(!edit->imageInSameFolder);
         page->automatic->setChecked(caption->automatic->isChecked());
         page->minutes->setValue(autosave.interval()/60000);
         page->minutes->setEnabled(page->automatic->isChecked());
@@ -439,7 +485,7 @@ Window::Window(QString ini){
         };
         page->openRecent=[=,this](QString file){
             page->back->click();
-            if(stack->currentWidget()==body&&confirm()) load(file);
+            if(stack->currentWidget()==body){auto target=hasDocument()?newWindow():this;target->load(file);}
         };
         auto launch=[=](QAction* action){
             page->back->click();
@@ -456,12 +502,16 @@ Window::Window(QString ini){
             ui::applyFont(this,oldFamily);
             bool restore=follows()?systemLight():original;
             (restore?light:dark)->setChecked(true);
-            apply(restore);closePage();
+            closePage();apply(restore);
         };
         connect(page->back,&QPushButton::clicked,page,[=,this]{
             bool next=!page->mode->isChecked();
             auto face=ui::font(page->uiFont->currentFont().family()).family();
             QSettings prefs(ini,QSettings::IniFormat);
+            auto folder=page->imageFolder->text().trimmed();
+            if(!page->sameImageFolder->isChecked()&&(!page->imageFolder->hasAcceptableInput()||folder=="."||folder==".."||folder.endsWith('.'))){
+                QMessageBox::warning(page,"图片文件夹","请输入有效的子文件夹名称。");return;
+            }
             if(!page->accent->hasAcceptableInput()){
                 QMessageBox::warning(page,"强调色","请输入 #RRGGBB 格式的颜色，或留空。");return;
             }
@@ -474,6 +524,9 @@ Window::Window(QString ini){
             prefs.setValue("view/accent",page->accent->text());
             edit->doubleBreak=page->doubleBreak->isChecked();
             prefs.setValue("view/doubleBreak",edit->doubleBreak);
+            edit->imageInSameFolder=page->sameImageFolder->isChecked();edit->imageFolder=folder;
+            prefs.setValue("view/imageInSameFolder",edit->imageInSameFolder);
+            prefs.setValue("view/imageFolder",edit->imageFolder);
             prefs.setValue("view/imageEnabled",page->imageEnabled->isChecked());
             prefs.setValue("view/image",page->imagePath->text());
             prefs.setValue("view/brightness",page->brightness->value());
@@ -489,8 +542,8 @@ Window::Window(QString ini){
                 saved=appearance::save(ini,!next,page->alternate)&&saved;
             if(marks->isChecked()!=page->breaks->isChecked()) marks->trigger();
             (next?light:dark)->setChecked(true);
-            apply(next);
             closePage();
+            apply(next);
             if(!wroteHistory||!saved||prefs.status()!=QSettings::NoError) statusBar()->showMessage("无法保存设置，请检查程序目录写入权限。",5000);
         });
     };
@@ -510,6 +563,54 @@ Window::Window(QString ini){
     connect(edit,&Editor::cursorPositionChanged,this,&Window::status);
     connect(edit->document(),&QTextDocument::modificationChanged,this,&Window::status);
     load({});
+}
+Window::~Window(){session->views.removeAll(this);}
+bool Window::hasDocument() const{return !path.isEmpty()||!source().isEmpty();}
+void Window::detachSession(){
+    if(session->views.size()<2)return;
+    session->views.removeAll(this);session=std::make_shared<Shared>();session->views.append(this);
+}
+Window* Window::newWindow(bool same){
+    auto other=new Window(profileOverride);
+    other->setAttribute(Qt::WA_DeleteOnClose);
+    if(same){
+        other->file=file;other->path=path;other->history=history;
+        other->edit->setPlainText(source());
+        other->edit->document()->setModified(edit->document()->isModified());
+        other->edit->setBase(edit->basePath());other->updateAccess();
+        static_cast<Outline*>(other->regions[2])->files->setDocument(path);
+        auto c=other->edit->textCursor();c.setPosition(edit->textCursor().anchor());
+        c.setPosition(edit->textCursor().position(),QTextCursor::KeepAnchor);other->edit->setTextCursor(c);
+        other->session->views.removeAll(other);other->session=session;session->views.append(other);
+        other->status();other->updateWordCount();other->edit->project();
+    }
+    other->show();other->raise();other->activateWindow();
+    return other;
+}
+void Window::broadcastChange(int pos,int removed,int added){
+    if(session->syncing||session->views.size()<2)return;
+    QScopedValueRollback<bool> guard(session->syncing,true);
+    auto raw=source();
+    QString insert=raw.mid(pos,added);
+    for(auto other:session->views){
+        if(other==this)continue;
+        auto doc=other->edit->document();
+        // The two views have distinct layout and caret state; mirror only source edits.
+        QTextCursor change(doc);int end=doc->characterCount()-1;
+        change.setPosition(qBound(0,pos,end));change.setPosition(qBound(0,pos+removed,end),QTextCursor::KeepAnchor);
+        change.beginEditBlock();change.insertText(insert);change.endEditBlock();
+        doc->setModified(true);other->status();other->edit->viewport()->update();
+        if(other->source()!=raw){other->edit->setPlainText(raw);doc->setModified(true);}
+    }
+}
+void Window::broadcastSaved(){
+    for(auto other:session->views){
+        if(other==this)continue;
+        other->file=file;other->path=path;other->edit->setBase(edit->basePath());
+        other->updateAccess();
+        static_cast<Outline*>(other->regions[2])->files->setDocument(path);
+        other->edit->document()->setModified(false);other->status();
+    }
 }
 void Window::keyPressEvent(QKeyEvent* event){
     if(event->key()==Qt::Key_Escape){
@@ -565,6 +666,7 @@ void Window::status(){
 }
 bool Window::load(const QString& target,cam::Encoding codec) try {
     auto incoming=target.isEmpty()?cam::Document{}:cam::Document::open(target.toStdWString(),codec);
+    detachSession();
     endPicker();
     remember();
     if(path.isEmpty()||target!=path) caption->search->clear();
@@ -597,7 +699,7 @@ bool Window::load(const QString& target,cam::Encoding codec) try {
             });
         }
     }
-    status();
+    status();updateWordCount();
     return true;
 } catch(const std::exception& ex) {
     if(codec==cam::Encoding::Auto&&QFileInfo(target).isReadable()){
@@ -626,7 +728,7 @@ bool Window::save(QString target) try {
     edit->setBase(QFileInfo(path).absolutePath());
     edit->project();
     edit->document()->setModified(false);
-    status();
+    broadcastSaved();status();
     statusBar()->showMessage("已保存",1600);
     return true;
 } catch(const std::exception& ex) {
@@ -649,11 +751,19 @@ void Window::closeEvent(QCloseEvent* event){
         static_cast<appearance::Preferences*>(regions[0])->back->click();
         if(regions[0]){event->ignore();return;}
     }
-    if(confirm()){remember();event->accept();} else event->ignore();
+    bool another=false;for(auto other:session->views)if(other!=this&&other->isVisible())another=true;
+    if(another||confirm()){
+        remember();
+        QSettings settings(settingsPath,QSettings::IniFormat);
+        settings.setValue("window/maximized",isMaximized());settings.setValue("window/fullscreen",isFullScreen());
+        settings.setValue("window/zoom",edit->zoomPercent());settings.sync();
+        detachSession();event->accept();
+    }else event->ignore();
 }
 
 void Window::remember(){
     if(path.isEmpty()) return;
+    if(QFileInfo::exists(historyFile)) history.load(historyFile);
     auto& visit=history.entries[Reading::key(path)];
     auto block=edit->topBlock();
     visit.path=path;
@@ -738,7 +848,7 @@ void Window::saveAutomatically(){
         }
         file.save(path.toStdWString(),source().toStdWString());
         edit->document()->setModified(false);
-        status();
+        broadcastSaved();status();
         statusBar()->showMessage("已自动保存",2200);
     }catch(const std::exception&){
         statusBar()->showMessage("自动保存失败，原文仍在编辑器中。请检查文件或另存为。");

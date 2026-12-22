@@ -49,6 +49,7 @@
 
 # Packaging and generated assets (keep resource/ and grammar/)
 /release/
+/releases/
 /output/
 
 # Local application data and legacy settings

@@ -6,6 +6,7 @@ export module cam.ui:inline_styles;
 import cam.markdown;
 export import :appearance;
 export import :tex_marks;
+export import :editing;
 
 export {
 namespace appearance {
@@ -42,9 +43,12 @@ inline StyledLine styledLine(const QString& line,int role,const Styles& styles,
     }
     if(line.size()>16384){out.text=line;return out;}
     int offset=0,bold=0,em=0,link=0,strike=0,code=0,underline=0;
+    QString parsed=texmarks::normalize(line);
+    if(role==List){int start=0;while(start<parsed.size()&&(parsed[start]==' '||parsed[start]=='\t'))++start;parsed=parsed.mid(start);offset=start;}
+    const auto bytes=parsed.toStdString();const int leading=offset;
     using E=cam::Event;
     try{
-        for(const auto& e:cam::parse(texmarks::normalize(line).toStdString())){
+        for(const auto& e:cam::parse(bytes)){
             if(e.kind==E::spanStart||e.kind==E::spanEnd){
                 const int delta=e.kind==E::spanStart?1:-1;
                 switch(e.type){
@@ -58,7 +62,8 @@ inline StyledLine styledLine(const QString& line,int role,const Styles& styles,
             }
             if(e.kind!=E::content) continue;
             auto value=QString::fromStdString(e.value);
-            int start=line.indexOf(value,offset);
+            int start=e.offset!=std::string::npos?leading+int(QString::fromUtf8(bytes.data(),e.offset).size()):line.indexOf(value,offset);
+            if(start<offset) start=line.indexOf(value,offset);
             if(start<0) start=offset;
             offset=start+value.size();
             auto append=[&](QString part,int pos){

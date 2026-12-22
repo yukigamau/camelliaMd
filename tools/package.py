@@ -28,7 +28,7 @@ qt_dlls=["Qt6Core","Qt6Gui","Qt6Widgets","Qt6Svg","Qt6Qml","Qt6Network"]
 if not msvc: qt_dlls.extend(["libgcc_s_seh-1","libstdc++-6","libwinpthread-1"])
 for dll in qt_dlls:
     copy(qt/"bin"/(dll+".dll"),stage/(dll+".dll"))
-for plugin in ["platforms/qwindows.dll","imageformats/qjpeg.dll","imageformats/qgif.dll","styles/qmodernwindowsstyle.dll"]:
+for plugin in ["platforms/qwindows.dll","imageformats/qjpeg.dll","imageformats/qgif.dll","imageformats/qsvg.dll","tls/qschannelbackend.dll","styles/qmodernwindowsstyle.dll"]:
     copy(qt/"plugins"/plugin,stage/plugin)
 (stage/"qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=.\n",encoding="ascii")
 vs=Path(os.environ["ProgramFiles"])/"Microsoft Visual Studio/18/Community/VC/Redist/MSVC"

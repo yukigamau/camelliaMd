@@ -10,7 +10,7 @@ int main(int argc,char** argv) {
     QApplication app(argc,argv);
     installResources(app);
     app.setApplicationName("camelliaMd");
-    app.setApplicationVersion("0.1.23");
+    app.setApplicationVersion("0.2.0");
     app.setFont(ui::font());
     Window window;
     if(app.arguments().size()>1) window.load(QFileInfo(app.arguments()[1]).absoluteFilePath());

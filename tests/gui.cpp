@@ -192,6 +192,76 @@ int main(int argc,char**argv){
         VERIFY(QFileInfo::exists(more+"/assets/sub/image.txt")&&!QFileInfo::exists(folder+"/assets/sub/image.txt"));
         return 0;
     }
+    if(app.arguments().contains("--v020")){
+        auto locate=[&](QString text){
+            auto c=e->textCursor();c.setPosition(w.source().indexOf(text));e->setTextCursor(c);
+        };
+        const QString linked="[链接](https://example.org) 后面的正文";
+        e->setPlainText(linked);locate("链接");VERIFY(settle(e));
+        bool styled=false;
+        for(auto part:e->document()->firstBlock().layout()->formats())
+            if(part.start<=1&&part.start+part.length>1&&part.format.fontUnderline()&&part.format.foreground().color()!=e->palette().text().color())styled=true;
+        VERIFY(styled);
+        auto words=w.findChild<QToolButton*>("wordCount");VERIFY(words&&words->text().contains("含标注"));
+        words->click();VERIFY(words->text().contains("不含标注"));
+        e->setPlainText("1. 父级\n\t1. 子级\n\t1. 第二\n1. 父级２");locate("第二");
+        e->moveCursor(QTextCursor::EndOfBlock);QTest::keyClick(e,Qt::Key_Return);
+        VERIFY(w.source()=="1. 父级\n\t1. 子级\n\t2. 第二\n\t3. \n2. 父级２");
+        e->undo();VERIFY(w.source()=="1. 父级\n\t1. 子级\n\t1. 第二\n1. 父级２");
+        e->setPlainText("①一\n\n②二\n\n②三");e->moveCursor(QTextCursor::End);
+        QTest::keyClick(e,Qt::Key_Return);
+        VERIFY(w.source().endsWith("③三\n\n④"));
+        e->setPlainText("");e->literalTab=true;QTest::keyClick(e,Qt::Key_Tab);VERIFY(w.source()=="\t");
+        e->literalTab=false;QTest::keyClick(e,Qt::Key_Tab);VERIFY(w.source()=="\t    ");
+        const QString tabs="\t正文\t末尾\n~~~cpp\n\tint x;\n~~~";
+        VERIFY(editing::convertTabs(tabs,1)=="    正文\t末尾\n~~~cpp\n\tint x;\n~~~");
+        VERIFY(editing::convertTabs(tabs,3)=="\t正文&#9;末尾\n~~~cpp\n\tint x;\n~~~");
+        VERIFY(editing::convertTabs(tabs,4)=="\t正文\t末尾\n~~~cpp\n    int x;\n~~~");
+        VERIFY(editing::convertAI(R"(文本 \(a+b\) 与 `\(literal\)`)")=="文本 $a+b$ 与 `\\(literal\\)`");
+        e->setPlainText("text");e->moveCursor(QTextCursor::Start);e->insertFormula();VERIFY(w.source()=="$$\n\n$$\n\ntext");
+        e->setPlainText("text");e->moveCursor(QTextCursor::End);e->insertFormula();VERIFY(w.source()=="text$$"&&e->textCursor().position()==5);
+        e->setPlainText("abc\n\n123");e->moveCursor(QTextCursor::End);VERIFY(w.save(temp.filePath("shared.md")));
+        auto duplicate=w.findChild<QToolButton*>("newWindow");VERIFY(duplicate);duplicate->click();
+        QTest::qWait(150);
+        Window* other=nullptr;
+        for(auto widget:QApplication::topLevelWidgets())if(auto candidate=dynamic_cast<Window*>(widget);candidate&&candidate!=&w&&candidate->isVisible())other=candidate;
+        VERIFY(other&&other->source()==w.source());
+        other->edit->moveCursor(QTextCursor::End);other->edit->insertPlainText("测试");VERIFY(other->source()==w.source());
+        e->moveCursor(QTextCursor::Start);e->insertPlainText("开头");VERIFY(other->source()==w.source());
+        e->undo();VERIFY(other->source()==w.source()&&w.source()=="abc\n\n123测试");
+        VERIFY(other->save(temp.filePath("shared.md"))&&!e->document()->isModified());
+        other->edit->insertPlainText("!");VERIFY(e->document()->isModified()&&w.source()==other->source());
+        other->close();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        VERIFY(w.isVisible()&&w.save(temp.filePath("shared.md")));
+        QImage tiny(40,20,QImage::Format_RGB32);tiny.fill(Qt::red);
+        auto img=temp.filePath("test img.png");VERIFY(tiny.save(img));
+        e->setPlainText("");QMimeData mime;mime.setUrls({QUrl::fromLocalFile(img)});
+        e->insertFromMimeData(&mime);VERIFY(w.source()=="![](./test%20img.png)"||w.source()=="![](test%20img.png)");
+        e->insertPlainText("\n尾行");VERIFY(settle(e)&&e->rendered(0));
+        e->setPlainText("1. ![]("+editing::mdPath(img)+")\n\n尾行");e->moveCursor(QTextCursor::End);VERIFY(settle(e)&&e->rendered(0));
+        e->setPlainText("");e->imageInSameFolder=false;e->imageFolder="images";
+        QMimeData pixels;pixels.setImageData(tiny);
+        QTimer::singleShot(80,[]{if(auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget())){dialog->setTextValue("clipboard");dialog->accept();}});
+        e->insertFromMimeData(&pixels);
+        VERIFY(QFileInfo::exists(temp.filePath("images/clipboard.png"))&&w.source()=="![](./images/clipboard.png)");
+        e->setPlainText("");QMimeData remote;remote.setUrls({QUrl("https://example.org/picture.png")});
+        QTimer::singleShot(80,[]{if(auto dialog=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))dialog->button(QMessageBox::No)->click();});
+        e->insertFromMimeData(&remote);VERIFY(w.source()=="![](https://example.org/picture.png)");
+        e->setPlainText("1. ![]("+editing::mdPath(img)+")\n\n尾行");e->moveCursor(QTextCursor::End);
+        auto settings=w.findChild<QAction*>("customize");VERIFY(settings);settings->trigger();
+        auto bodyFont=w.findChild<QFontComboBox*>("family");auto sameUI=w.findChild<QCheckBox*>("sameUI");auto sameBody=w.findChild<QCheckBox*>("sameBody");
+        VERIFY(bodyFont&&sameUI&&sameBody&&sameUI->isChecked()&&!sameBody->isEnabled()&&!bodyFont->isEnabled());
+        w.findChild<QListWidget*>("components")->setCurrentRow(1);VERIFY(sameBody->isChecked()&&!sameUI->isChecked()&&!bodyFont->isEnabled());
+        sameUI->setChecked(true);VERIFY(!sameBody->isChecked()&&!bodyFont->isEnabled());
+        sameUI->setChecked(false);VERIFY(bodyFont->isEnabled());
+        VERIFY(w.grab().save("v020-font-inheritance.png"));
+        w.findChild<QPushButton*>("back")->click();
+        VERIFY(e->isVisible()&&w.source().startsWith("1. ![]("));
+        e->setZoom(137);VERIFY(w.save(temp.filePath("shared.md")));
+        w.close();
+        Window restored(ini);VERIFY(restored.edit->zoomPercent()==137);
+        return 0;
+    }
     if(app.arguments().contains("--start")){
         auto open=w.findChild<QAction*>("openDocument");
         VERIFY(open);
@@ -212,7 +282,11 @@ int main(int argc,char**argv){
         VERIFY(e->isVisible()&&!w.source().isEmpty()&&settle(e));
         open->trigger();
         w.findChild<QToolButton*>("blankDocument")->click();
-        VERIFY(e->isVisible()&&w.source().isEmpty());
+        VERIFY(e->isVisible()&&!w.source().isEmpty());
+        Window* blank=nullptr;
+        for(auto widget:QApplication::topLevelWidgets()) if(auto other=dynamic_cast<Window*>(widget);other&&other!=&w&&other->isVisible()) blank=other;
+        VERIFY(blank&&blank->source().isEmpty());blank->close();
+        VERIFY(w.load({}));w.activateWindow();
         open->trigger();
         w.findChild<QListWidget*>("sections")->setCurrentRow(2);
         bool hex=false;
@@ -220,7 +294,7 @@ int main(int argc,char**argv){
             auto dialog=qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
             if(!dialog) return;
             for(auto label:dialog->findChildren<QLabel*>())
-                if(label->text().remove('&')=="Hex") hex=true;
+                if(label->text().remove('&')=="Hex(H)：") hex=true;
             dialog->grab().save("hex-ui.png");
             dialog->reject();
         });
@@ -361,7 +435,7 @@ int main(int argc,char**argv){
         e->insertPlainText("继续");QTest::keyClick(e,Qt::Key_Return);QTest::keyClick(e,Qt::Key_Return);
         VERIFY(w.source()=="> 引用\n> 继续\n");
         e->insertPlainText("1. 一\n1. 二");
-        QTest::keyClick(e,Qt::Key_Return);VERIFY(w.source().endsWith("1. 二\n3. "));
+        QTest::keyClick(e,Qt::Key_Return);VERIFY(w.source().endsWith("2. 二\n3. "));
         e->undo();VERIFY(w.source().endsWith("1. 二"));
         auto format=[&](int line,QString part){
             auto b=e->document()->findBlockByNumber(line);
@@ -689,6 +763,7 @@ y^2\]
         VERIFY(slider->value()==-50);slider->setValue(0);
         w.findChild<QLineEdit*>("accent")->setText("#e56a60");
         w.findChild<QListWidget*>("sections")->setCurrentRow(3);
+        w.findChild<QCheckBox*>("sameUI")->setChecked(false);
         w.findChild<QFontComboBox*>("family")->setCurrentFont(QFont("Arial"));
         back();
         VERIFY(w.font().family()=="Consolas"&&e->font().family()=="Arial");
@@ -739,13 +814,13 @@ y^2\]
         e->document()->setModified(true);
         VERIFY(w.save(a)&&settle(e));
         e->verticalScrollBar()->setValue(65);
-        VERIFY(settle(e)&&e->y()==0);
+        VERIFY(settle(e));int editorY=e->y();
         auto edge=w.findChild<QScrollBar*>("edgeScroll");
         VERIFY(edge->isVisible()&&edge->geometry().right()==w.centralWidget()->width()-1);
         int previous=e->topBlock().blockNumber();
         VERIFY(previous>0&&w.load({})&&w.load(a)&&settle(e));
         auto hint=w.findChild<QPushButton*>("welcome");
-        VERIFY(hint->isVisible()&&e->topBlock().blockNumber()==0&&e->y()==14);
+        VERIFY(hint->isVisible()&&e->topBlock().blockNumber()==0&&e->y()==editorY);
         VERIFY(w.grab().save("resume-ui.png"));
         hint->click();
         VERIFY(settle(e)&&e->topBlock().blockNumber()==previous);
@@ -1036,13 +1111,14 @@ y^2\]
             list->setCurrentRow(1);
             bold->setChecked(false);
             italic->setChecked(true);
+            dlg->findChild<QCheckBox*>("sameBody")->setChecked(false);
             font->setCurrentFont(QFont("Consolas"));
             color->setText("#ff8800");
             VERIFY(dlg->grab().save("appearance-ui.png"));
             dlg->findChild<QFontComboBox*>("uiFont")->setCurrentFont(QFont("Arial"));
             dlg->findChild<QPushButton*>("back")->click();
         }
-        VERIFY(settle(e)&&e->rendered(0)&&w.font().family()=="Arial"&&e->font().family()!="Arial");
+        VERIFY(settle(e)&&e->rendered(0)&&w.font().family()=="Arial"&&e->font().family()=="Arial");
         VERIFY(w.source()==content&&!e->document()->isModified());
         VERIFY(e->palette().text().color()==QColor("#ffccee"));
         auto formats=e->document()->findBlockByNumber(5).layout()->formats();

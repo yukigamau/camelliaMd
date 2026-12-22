@@ -68,6 +68,8 @@ void Editor::inputMethodEvent(QInputMethodEvent* event){
         project();
 }
 void Editor::setAppearance(bool value,const appearance::Styles& values){
+    if(value==light&&styles==values&&property("appearanceReady").toBool()) return;
+    setProperty("appearanceReady",true);
     styles=values;
     light=value;
     highlight->light=value;
@@ -107,26 +109,18 @@ void Editor::focusOutEvent(QFocusEvent* event){
 }
 
 namespace {
-const QRegularExpression ordered(R"(^([ \t]*)(\d{1,9})([.)])(?:[ \t]+|$))");
+const auto& ordered=editing::ordered;
 const auto& quote=appearance::quotePrefix;
-int sequenceNumber(QTextBlock block){
-    auto current=ordered.match(block.text());
-    if(!current.hasMatch()) return -1;
-    int count=0,initial=current.captured(2).toInt();
-    for(auto prev=block.previous();prev.isValid();prev=prev.previous()){
-        auto m=ordered.match(prev.text());
-        if(!m.hasMatch()||m.captured(1)!=current.captured(1)||m.captured(3)!=current.captured(3)) break;
-        initial=m.captured(2).toInt();
-        ++count;
-    }
-    return initial+count;
+int sequenceNumber(QTextBlock b){
+    auto m=ordered.match(b.text());
+    return m.hasMatch()?m.captured(2).toInt():-1;
 }
 }
 
 bool Editor::continueMarkup(){
     auto c=textCursor();
     auto b=c.block();
-    if(c.hasSelection()||b.userState()>0||b.previous().userState()>0) return false;
+    if(c.hasSelection()||b.userState()>0) return false;
     auto text=b.text();
     auto q=quote.match(text),num=ordered.match(text);
     auto circle=appearance::circled.match(text);
@@ -187,6 +181,7 @@ bool Editor::continueMarkup(){
         c.insertBlock();
         c.insertText(next);
     }
+    normalizeLists(c);
     c.endEditBlock();setTextCursor(c);
     return true;
 }
@@ -207,6 +202,11 @@ void Editor::keyPressEvent(QKeyEvent* event){
                 QApplication::sendEvent(cell,event);
             return;
         }
+    }
+    if(!isReadOnly()&&event->key()==Qt::Key_Tab&&!(event->modifiers()&~Qt::KeypadModifier)){
+        auto c=textCursor();c.beginEditBlock();
+        c.insertText(literalTab?"\t":"    ");
+        normalizeLists(c);c.endEditBlock();setTextCursor(c);return;
     }
     if(!isReadOnly()&&(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter)
         &&!(event->modifiers()&~Qt::KeypadModifier)&&continueMarkup()) return;
@@ -239,7 +239,19 @@ void Editor::keyPressEvent(QKeyEvent* event){
     const bool paragraph=doubleBreak&&!highlight->sourceMode&&!(event->modifiers()&~Qt::KeypadModifier);
     if(isReadOnly() || (event->key()!=Qt::Key_Return && event->key()!=Qt::Key_Enter)
        || (!paragraph&&(event->modifiers() & ~Qt::KeypadModifier)!=Qt::ShiftModifier)){
-        QPlainTextEdit::keyPressEvent(event);
+        const auto key=event->key();
+        const bool printable=!event->text().isEmpty()&&event->text().at(0).isPrint()&&
+                             !(event->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier));
+        const bool adjust=!isReadOnly()&&(key==Qt::Key_Backspace||key==Qt::Key_Delete||
+            event->matches(QKeySequence::Cut)||(printable&&(textCursor().hasSelection()||
+            (event->text().size()==1&&(event->text()[0].isSpace()||event->text()[0]=='.'||
+              event->text()[0]==')'||editing::circleNumber(event->text()[0]))))));
+        if(adjust){
+            auto c=textCursor();int rev=document()->revision();c.beginEditBlock();
+            QPlainTextEdit::keyPressEvent(event);
+            if(document()->revision()!=rev){auto current=textCursor();c.setPosition(current.anchor());c.setPosition(current.position(),QTextCursor::KeepAnchor);normalizeLists(c);setTextCursor(c);}
+            c.endEditBlock();
+        }else QPlainTextEdit::keyPressEvent(event);
         return;
     }
     auto cursor=textCursor();
@@ -266,11 +278,54 @@ void Editor::keyPressEvent(QKeyEvent* event){
     if(!paragraph&&!literal&&!manualBreak(prefix))
         cursor.insertText(prefix.endsWith(' ')?" ":"  ");
     cursor.insertBlock();
+    normalizeLists(cursor);
     cursor.endEditBlock();
     setTextCursor(cursor);
     event->accept();
 }
 
+void Editor::normalizeLists(QTextCursor& cursor){
+    auto changes=editing::numbering(document());
+    // QTextCursor instances track document edits; apply backwards so offsets stay valid.
+    for(auto it=changes.crbegin();it!=changes.crend();++it){
+        QTextCursor fix(document());fix.setPosition(it->pos);
+        fix.setPosition(it->pos+it->length,QTextCursor::KeepAnchor);fix.insertText(it->value);
+    }
+}
+static void replaceEditedText(Editor* edit,const QString& next){
+    if(edit->isReadOnly())return;
+    auto old=edit->document()->toRawText().replace(QChar::ParagraphSeparator,'\n');
+    if(old==next)return;
+    int prefix=0;while(prefix<old.size()&&prefix<next.size()&&old[prefix]==next[prefix])++prefix;
+    int suffix=0;while(suffix<old.size()-prefix&&suffix<next.size()-prefix&&old[old.size()-1-suffix]==next[next.size()-1-suffix])++suffix;
+    auto current=edit->textCursor();
+    QTextCursor change(edit->document());change.beginEditBlock();
+    change.setPosition(prefix);change.setPosition(old.size()-suffix,QTextCursor::KeepAnchor);
+    change.insertText(next.mid(prefix,next.size()-prefix-suffix));change.endEditBlock();
+    edit->setTextCursor(current);
+}
+void Editor::convertTabs(int operation){
+    replaceEditedText(this,editing::convertTabs(document()->toRawText().replace(QChar::ParagraphSeparator,'\n'),operation));
+}
+void Editor::convertFormulaMarks(){
+    replaceEditedText(this,editing::convertAI(document()->toRawText().replace(QChar::ParagraphSeparator,'\n')));
+}
+void Editor::insertFormula(){
+    if(isReadOnly())return;
+    auto c=textCursor();auto block=c.block();QString selected=c.selectedText();
+    c.beginEditBlock();
+    if(c.hasSelection()&&!selected.contains(QChar::ParagraphSeparator)){
+        int start=c.selectionStart();c.insertText("$"+selected+"$");c.setPosition(start+1+selected.size());
+    }else if(block.text().trimmed().isEmpty()||c.atBlockStart()){
+        bool empty=block.text().trimmed().isEmpty();
+        c.movePosition(QTextCursor::StartOfBlock);
+        if(empty)c.movePosition(QTextCursor::EndOfBlock,QTextCursor::KeepAnchor);
+        int start=c.selectionStart();c.insertText(empty?"$$\n\n$$":"$$\n\n$$\n\n");c.setPosition(start+3);
+    }else{
+        int start=c.position();c.insertText("$$");c.setPosition(start+1);
+    }
+    c.endEditBlock();setTextCursor(c);setFocus();project();
+}
 void Editor::setZoom(int percent){
     percent=qBound(50,percent,250);
     if(zoom==percent) return;
@@ -344,7 +399,7 @@ QImage Editor::fetch(const QString& source){
 
 static const QRegularExpression task(R"(^\s*(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$))");
 
-Editor::Preview Editor::paragraph(QString source,int width,int number){
+Editor::Preview Editor::paragraph(QString source,int width,int number,bool indentFirst){
     using E=cam::Event;
     if(source.size()>65536||source.trimmed().isEmpty()) return {};
     if(source.trimmed().startsWith('>')&&!quote.match(source).hasMatch())
@@ -367,7 +422,17 @@ Editor::Preview Editor::paragraph(QString source,int width,int number){
     }
     source=texmarks::normalize(source);
     bool circle=appearance::circled.match(source).hasMatch();
-    if(!circle&&!source.contains('&')&&!source.contains('|')&&!source.contains(QRegularExpression(R"([\[\]*_~#$>\x60]|^\s*([-+]|\d+[.)]))"))) return {};
+    const bool list=editing::ordered.match(source).hasMatch()||editing::bullet.match(source).hasMatch()||circle;
+    int indentation=editing::indent(source);
+    if(list&&indentation>0){int pos=0;while(pos<source.size()&&(source[pos]==' '||source[pos]=='\t'))++pos;source=source.mid(pos);}
+
+    int paraRole=appearance::Body;
+    auto heading=appearance::atx.match(source);
+    if(heading.hasMatch())paraRole=appearance::H1+heading.capturedLength(1)-1;
+    else if(list)paraRole=appearance::List;
+    else if(quote.match(source).hasMatch())paraRole=appearance::Quote;
+    bool indentParagraph=styles.value(paraRole).indent&&(paraRole!=appearance::Body||indentFirst);
+    if(!indentParagraph&&!circle&&!source.contains('&')&&!source.contains('|')&&!source.contains(QRegularExpression(R"([\[\]*_~#$>\x60]|^\s*([-+]|\d+[.)]))"))) return {};
     // Keep glyphs as text until the widget paint pass, including fractional DPI.
     auto layoutDoc=std::make_shared<QTextDocument>();
     auto& doc=*layoutDoc;
@@ -397,13 +462,19 @@ Editor::Preview Editor::paragraph(QString source,int width,int number){
         return out;
     };
     auto span=[&](int role){return "<span style='"+css(role)+"'>";};
-    QString html=circle?span(List):QString(),math;
-    bool rich=circle||source.contains("\\[]("), collecting=false, alt=false;
+    QString padding=list?QString("&nbsp;").repeated(qMin(80,indentation)):QString();
+    QString html=padding,math;
+    if(circle){
+        auto m=appearance::circled.match(source);
+        html+=span(List)+"<span style='color:#4994c4'>"+m.captured(2)+"</span>";
+        if(!m.captured(3).isEmpty())html+="&nbsp;";
+        source=source.mid(m.capturedEnd());
+    }
+    bool rich=indentParagraph||circle||source.contains("\\[]("), collecting=false, alt=false;
     int count=0, strong=0, emphasis=0;
     auto photo=[&](const QString& value)->QString{
-        QString rel=QDir::fromNativeSeparators(QUrl::fromPercentEncoding(value.toUtf8()));
-        if(base.isEmpty()||rel.contains(':')||rel.startsWith('/')||rel.split('/').contains("..")) return {};
-        QString filename=QDir(base).filePath(rel);
+        QString filename=editing::localImagePath(base,value);
+        if(filename.isEmpty()) return {};
         QImageReader reader(filename);
         auto size=reader.size();
         if(!size.isValid()||qint64(size.width())*size.height()>12000000) return {};
@@ -498,8 +569,10 @@ Editor::Preview Editor::paragraph(QString source,int width,int number){
                 alt=open;
                 if(!open) break;
                 auto image=photo(value);
-                if(image.isEmpty()) return {};
-                html+=image;
+                if(image.isEmpty()){
+                    if(!list)return {};
+                    html+="![]("+value.toHtmlEscaped()+")";
+                }else html+=image;
                 break;
             }
             case MD_SPAN_LATEXMATH: case MD_SPAN_LATEXMATH_DISPLAY:
@@ -541,6 +614,8 @@ Editor::Preview Editor::paragraph(QString source,int width,int number){
         html.replace(caption,"<p><b>\\2</b></p>\\1");
     }
     if(!rich||html.isEmpty()) return {};
+    if(indentParagraph&&!html.contains("<table")&&!html.contains("<hr"))
+        html="<p style='text-indent:"+QString::number(QFontMetricsF(font()).horizontalAdvance("山茶"))+"px;margin:0;'>"+html+"</p>";
     doc.setHtml(theme::style("<body style='"+css(Body)+"'>"+html+"</body>",light,true));
     if(source.contains('#')){
         auto matches=rgbLiteral.globalMatch(doc.toRawText());
@@ -636,6 +711,7 @@ void Editor::positionButtons(const QHash<int,int>& fences){
 void Editor::project(){
     if(projecting) return;
     projecting=true;
+    const bool changed=dirtyProjection;
     dirtyProjection=false;
     refresh.stop();
     jobs.clear();
@@ -658,6 +734,7 @@ void Editor::project(){
     const int width=qMax(48,viewport()->width()-2*int(document()->documentMargin())-4);
     int limit=first+viewport()->height()/qMax(1,fontMetrics().height())+24;
     QHash<int,int> extra, fences;
+    if(!changed) for(auto it=paper->extra.cbegin();it!=paper->extra.cend();++it) if(it.key()<first-4) extra.insert(it.key(),it.value());
     QList<QTextEdit::ExtraSelection> hidden;
     frames.clear();
     static const QRegularExpression start(R"(^ {0,3}(\x60{3,}|~{3,})\s*(\S*).*$)");
@@ -667,7 +744,7 @@ void Editor::project(){
         // Keep source blocks addressable, but compact a run of blank lines
         // outside the selection. Fence and math interiors are skipped below.
         if(s.trimmed().isEmpty()){
-            if(n>=first && (n<a||n>z)){
+            if(n<a||n>z){
                 const bool initial=b.previous().isValid()&&!b.previous().text().trimmed().isEmpty();
                 const int gap=initial?qMax(8,qRound(fontMetrics().height()*.45)):1;
                 auto natural=paper->QPlainTextDocumentLayout::blockBoundingRect(b).height();
@@ -756,7 +833,12 @@ void Editor::project(){
                 if(s.endsWith('\\')) s.chop(1);
                 else while(s.endsWith(' ')) s.chop(1);
             }
-            try{p=paragraph(s,width,sequenceNumber(b));}catch(...){continue;}
+            auto previous=b.previous();
+            bool firstLine=!previous.isValid()||previous.text().trimmed().isEmpty()||
+                appearance::atx.match(previous.text()).hasMatch()||editing::ordered.match(previous.text()).hasMatch()||
+                editing::bullet.match(previous.text()).hasMatch()||editing::circled.match(previous.text()).hasMatch()||
+                editing::fence.match(previous.text()).hasMatch()||previous.text().trimmed()=="$$";
+            try{p=paragraph(s,width,sequenceNumber(b),firstLine);}catch(...){continue;}
             if(!p.rich) continue;
         }
         if(!p.image.isNull()&&p.image.deviceIndependentSize().width()>width)
@@ -798,7 +880,7 @@ void Editor::project(){
     for(const auto& frame:frames){
         auto before=document()->findBlockByNumber(frame.first).previous();
         auto after=document()->findBlockByNumber(frame.last).next();
-        if(before.isValid()&&!before.text().isEmpty()) extra[frame.first-1]+=8;
+        if(before.isValid()&&!before.text().isEmpty()&&(frame.first-1>=first-4||!extra.contains(frame.first-1))) extra[frame.first-1]+=8;
         if(after.isValid()&&!after.text().isEmpty()) extra[frame.last]+=8;
     }
     if(extra!=paper->extra){
