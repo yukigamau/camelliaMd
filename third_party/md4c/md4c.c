@@ -3658,10 +3658,18 @@ md_collect_marks(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lines, int table_m
                     /* Strikethrough: standard GFM left/right-flanking rules. */
                     unsigned flags = MD_MARK_POTENTIAL_OPENER | MD_MARK_POTENTIAL_CLOSER;
 
-                    if(off > line->beg  &&  !ISUNICODEWHITESPACEBEFORE(off)  &&  !ISUNICODEPUNCTBEFORE(off))
-                        flags &= ~MD_MARK_POTENTIAL_OPENER;
-                    if(tmp < line->end  &&  !ISUNICODEWHITESPACE(tmp)  &&  !ISUNICODEPUNCT(tmp))
-                        flags &= ~MD_MARK_POTENTIAL_CLOSER;
+                    /* Allow double tilde inside words, including unspaced CJK text. */
+                    if(tmp - off == 2) {
+                        if(tmp == line->end || ISUNICODEWHITESPACE(tmp))
+                            flags &= ~MD_MARK_POTENTIAL_OPENER;
+                        if(off == line->beg || ISUNICODEWHITESPACEBEFORE(off))
+                            flags &= ~MD_MARK_POTENTIAL_CLOSER;
+                    } else {
+                        if(off > line->beg  &&  !ISUNICODEWHITESPACEBEFORE(off)  &&  !ISUNICODEPUNCTBEFORE(off))
+                            flags &= ~MD_MARK_POTENTIAL_OPENER;
+                        if(tmp < line->end  &&  !ISUNICODEWHITESPACE(tmp)  &&  !ISUNICODEPUNCT(tmp))
+                            flags &= ~MD_MARK_POTENTIAL_CLOSER;
+                    }
                     if(flags != 0)
                         ADD_MARK(ch, off, tmp, flags);
                 }

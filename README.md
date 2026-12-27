@@ -2,20 +2,27 @@
 
 <img src="resource/camellia.png" alt="camelliaMd" width="144">
 
-一款面向 Windows x64 的轻量级、离线 Markdown 编辑器，使用 C++23、Qt Widgets 和原生实时渲染。
+一款轻量级、离线 Markdown 编辑器，使用 C++23、Qt Widgets 和原生实时渲染。
 
 > **关于项目的诞生**  
 > 本项目的主要程序代码、界面实现、构建脚本和测试均由 **ChatGPT（OpenAI）** 完成。项目发起者 [yukigamau](https://github.com/yukigamau) 提出需求、设计方向及使用反馈，并负责项目维护。camelliaMd 是一次人与 AI 共同开发完整桌面软件的实践。
 
-- 当前版本 **0.2.0**
-- 平台 Windows x64
+- 当前版本 **0.2.10**
+- 平台 Windows x64，Ubuntu 24.04 x64 为实验性支持
 - 项目许可证 [MIT](LICENSE)
+
+## 0.2.10 更新
+
+- 在「设置 → 常规」切换 English、日本語、简体中文或繁體中文，重启生效。未设置时跟随系统，不支持的语言使用英语。
+- 在「界面外观」中，字体选择框位于标签右侧。点击背景图片旁的「裁剪…」可拖动和缩放选框，原图不会改变。
+- 主键盘 Ctrl+1～6 设置标题级别，选中多行时可批量修改并一次撤销。
+- Ctrl+单击带链接的封面打开视频页。支持 `[![预览](cover.png)](https://example.org/watch)` 和视频标签的 `poster` 属性。B 站播放器可指定 `poster` 或 `cover`，未指定时显示视频链接。
 
 ## 功能
 
 - **同区实时渲染**。正文、标题、列表、引用、链接、表格及图片在同一编辑区展示，保留 Markdown 原文与编辑能力。
 - **公式和图表**。支持 LaTeX 行内及独立公式、Mermaid 流程图，按需使用本地渲染进程。
-- **代码编辑**。C++、Python、JavaScript、Mermaid 语法高亮，行内代码与代码块边框、复制按钮、Tab 输入及转换。
+- **代码编辑**。C++、C#、Python、JavaScript、Mermaid 语法高亮，行内代码与代码块边框、复制按钮、Tab 输入及转换。
 - **多窗口编辑**。同一文档可在多个窗口同步编辑，新建文档不影响原有窗口；底栏提供实时字数统计。
 - **文档导航**。大纲、文件侧栏、搜索、最近文件与收藏，支持相对路径和 LaTeX 补全。
 - **图片处理**。支持本地文件和剪贴板图片粘贴、相对及绝对路径、按需保存网络图片，以及图片和公式 PNG/SVG 导出。
@@ -23,7 +30,7 @@
 - **文件管理**。自动保存、撤销重做、编码转换、只读保护、文件移动与本地资源复制。
 - **Windows 集成**。安装向导、卸载程序、Markdown 文件图标及“打开方式”注册。
 
-编辑器不需要浏览器内核，也不会自动下载网络图片。HTML 支持常用语义标签和字符实体，脚本预览为手动触发的独立辅助进程，仅应对可信文档启用。
+编辑器不需要浏览器内核，预览远程图片或视频封面时会向图片地址发起网络请求。HTML 支持常用语义标签和字符实体，脚本预览为手动触发的独立辅助进程，仅应对可信文档启用。
 
 ## 快速开始
 
@@ -35,26 +42,38 @@
 
 | 快捷键 | 操作 |
 | --- | --- |
+| Ctrl+1～6 | 设置标题级别（主键盘） |
 | Ctrl+F | 查找 |
 | Ctrl+/ | 切换源码模式 |
 | Ctrl+\ | 显示或隐藏视图侧栏 |
 | Ctrl+Shift+8 | 切换换行标记 |
 | Ctrl+滚轮 | 缩放 |
 | Ctrl+0 | 恢复 100% 缩放 |
+| Alt + 单击 | 添加或移除源码光标 |
+| Alt + 拖动 | 按显示位置框选或添加多行光标 |
+| Esc | 退出多光标编辑 |
 | Alt+= | 插入公式 |
 | Ctrl+S | 保存 |
 
 详细操作、格式支持范围及数据存储说明见 [使用指南](PORTABLE.md)。开发记录和验证边界见 [PROGRESS.md](PROGRESS.md)。
 
-## 在本机从空目录构建
+## Ubuntu 24.04 x64
+
+构建、测试和发布命令见 [Ubuntu 指南](UBUNTU.md)。开始页的「教程」使用 [Markdown 教程](prompt/markdown_tutorial.md)，打开后可另存为新文档。
+
+## Windows 从空目录构建
 
 在项目根目录启动 PowerShell，选择一个尚不存在的构建目录。工具不会覆盖现有目录。
 
 ```powershell
-.\tools\release.cmd v0.2.0
+.\tools\release.cmd v0.2.10
 ```
 
-依次调用 CMake、Ninja、Cargo、CTest、tools/package.py 和 tools/verify.py。成功后，ZIP 保存在 release/，metrics.json、portable-ui.png 和 Testing/Temporary/LastTest.log 在 out/ 下的对应构建目录中。验证会创建一个含中文及空格的解压目录，启动并关闭开始页及示例，再用单独的副本执行界面测试。请在可交互的 Windows 会话运行。
+依次调用 CMake、Ninja、Cargo、CTest、tools/package.py 和 tools/verify.py。成功后，ZIP 保存在 release/0.2.10/，metrics.json、portable-ui.png 和 Testing/Temporary/LastTest.log 在 out/ 下的对应构建目录中。验证会创建一个含中文及空格的解压目录，启动并关闭开始页及示例，再用单独的副本执行界面测试。请在可交互的 Windows 会话运行。
+
+### Windows 目标架构
+
+默认使用 x64。构建 x86 或 arm64 时，先设置环境变量 CAM_ARCH 为 x86 或 arm64，QT_ROOT 指向对应的 Windows MSVC Qt 目录（含 QtCore 私有头文件）。Rust 需要对应的 i686-pc-windows-msvc 或 aarch64-pc-windows-msvc 标准库，Visual Studio 需要对应的编译器和运行库。每个架构使用独立构建目录，在可执行目标程序的 Windows 环境运行测试。运行 python tools/installer.py 时保持相同的 CAM_ARCH。打包时会验证 EXE 和 DLL 的机器类型。
 
 ### 本机依赖
 

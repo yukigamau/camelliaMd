@@ -1,5 +1,20 @@
 # camelliaMd · Windows x64
 
+## 2026-12-24 · v0.2.4 链接、网络图片、折叠与排版
+
+- 链接文字按 %XX 还原显示（链接目标保持原样）；http(s) 图片（含尖括号写法）只按 QImageReader 解码为位图，限制 24MB / 1.2e7 像素 / 15s 超时 / 4 次重定向，非 http(s) 拒收，不执行脚本。另存为等文件选择改用系统文件管理器。
+- 「组件样式 → 段落」的「行间距(通用)」改为与其它设置同一列，并新增「首行缩进（通用）两个字符」开关（存 view/firstIndent），不用于引用、代码块和行间公式；打开后纯文本段落也通过渲染管线以支持缩进。
+- 行间距默认 1.25，源码/当前段落编辑态按行缩放 QPlainTextDocumentLayout 的行位置生效（原生布局忽略 block lineHeight）；首行行内代码的上边框不再被块顶裁掉。
+- 标题前新增展开/收缩三角，折叠会隐藏该标题到下一个同级或更高级标题之间的块（不持久化状态）。列表正文续行采用悬挂缩进，与首行文本同列。Mermaid 连线端点切线按路由器端口方向收束，箭头不再斜扭。
+- 「信息 → 脚本」沿用「关于」的富文本样式，代码块运行语言按字典序（Bash、Batch、C#、CMD、PowerShell、Python）并用表格对齐；常规设置图片子文件夹加系统文件夹选择按钮；所有设置静态文字可选。
+- 测试 29/29 通过（默认字体改楷体、调整相关用例；GUI 主窗口先 activateWindow 以稳定依赖焦点的补全用例）。打包：camelliaMd-0.2.4-windows-x64.zip 20,176,466 字节 SHA256 5a6fc07380b03646a13e072d9e274da43659576a9f40c7fb69ed7e39081fc97d；setup.exe 15,915,665 字节 SHA256 4e821fa73fc1c03028e7607ab929543076420c17b72873a46614cc0374815faa。verify.py 通过；空白 313.2ms / 示例 675.8ms，工作集 60.3 / 130.9 MiB。未实机安装。
+
+## 2026-12-24 · v0.2.3 引用/列表渲染、链接补足与行间距
+
+- 按 next.md 收尾：修复多层引用非顶层文本顶格、次级列表缩进过宽（改用正文字体空格宽度）、列表序号进入两位数时保持点与文本对齐；空链接 `[](url)` 直接显示目标并支持 Ctrl+左键用默认程序打开；行内代码上下边框留白；组件样式新增「段落 · 行间距（通用）」倍率（存 view/lineSpacing，默认 1.15，预览走 CSS line-height）；运行 bash 优先用 Git Bash（System32 的 WSL 桩无法按 Windows 路径打开临时脚本）；空窗口或空文档直接在当前窗口打开。alt 框选回归渲染、弹窗亚克力、Tab 建次级、mermaid 基数样条、信息页脚本区块、点左边选整行由上一轮完成。
+- 测试：`tools/qt.cmd ctest --test-dir out/build/release --output-on-failure` 29/29 通过。editor.information 断言更新为链接显示目标；editor.breaks 的 Ctrl+Shift+8 断言改为 trigger()（QTest 在非交互会话下模拟 Shift+数字快捷键不可靠，快捷方式在交互终端复测通过）。
+- 打包：`python tools/package.py out/build/release` 与 `python tools/verify.py out/build/release` 通过（含中文路径解压、迁移、集成测试与截图），`python tools/installer.py` 编译安装包。release/camelliaMd-0.2.3-windows-x64.zip 20,167,867 字节，SHA256 1430ad376eb3a4c02e289f5fe899b11b6c17333167233982812fd4c48ed1baba；camelliaMd-0.2.3-windows-x64-setup.exe 15,911,324 字节，SHA256 6b07290736f2e6a052708d15c99e83c3128245365691376e948b2931f03b56cd。空白启动约 421.5 ms、示例约 568.5 ms，工作集约 77 / 131 MiB。未实机执行安装/卸载。
+
 ## 2026-12-22 · v0.2.0 编辑、窗口和图片
 
 - 新增 cam.ui:editing 模块和 media.cpp 实现单元。编辑器同步整理普通有序列表、缩进子列表、圈号列表的源码编号；保留代码块、公式中的字面内容。Tab 开关与五种转换、Alt+= 公式插入、AI 标记转换、链接编辑时保持样式。

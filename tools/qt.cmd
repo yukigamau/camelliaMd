@@ -1,5 +1,6 @@
 @echo off
 setlocal
+if defined CAM_ARCH if /i not "%CAM_ARCH%"=="x64" if not defined QT_ROOT (echo Specify a Windows Qt kit using QT_ROOT.& exit /b 2)
 if not defined QT_ROOT set "QT_ROOT=C:\Qt\6.12.1\msvc2022_64"
 set "CMAKE_PREFIX_PATH=%QT_ROOT%"
 if not exist "%QT_ROOT%\lib\Qt6Core.lib" goto mingw

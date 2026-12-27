@@ -3,24 +3,38 @@
 #include <QCoreApplication>
 #include <QJSEngine>
 #include <QFile>
+#ifdef _WIN32
 #include <qt_windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
-int main(int argc,char** argv){
-    auto job=CreateJobObjectW(nullptr,nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_PROCESS_MEMORY|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.ProcessMemoryLimit=128*1024*1024;
-    limits.BasicLimitInformation.ActiveProcessLimit=1;
-    if(!job||!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof limits)
-       ||!AssignProcessToJobObject(job,GetCurrentProcess())) return 2;
-    qputenv("QV4_FORCE_INTERPRETER","1");
-    QCoreApplication app(argc,argv);
-    QFile in,out;
-    if(!in.open(stdin,QIODevice::ReadOnly)||!out.open(stdout,QIODevice::WriteOnly)) return 3;
-    auto script=in.read(65537);
-    if(script.size()>65536) return 4;
-    QJSEngine js;
-    auto result=js.evaluate(QString::fromUtf8(R"js(
+int main(int argc, char **argv)
+{
+#ifdef _WIN32
+	auto job = CreateJobObjectW(nullptr, nullptr);
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+	limits.ProcessMemoryLimit = 128 * 1024 * 1024;
+	limits.BasicLimitInformation.ActiveProcessLimit = 1;
+	if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) ||
+		!AssignProcessToJobObject(job, GetCurrentProcess()))
+		return 2;
+#else
+	rlimit limit{512 * 1024 * 1024, 512 * 1024 * 1024};
+	if (setrlimit(RLIMIT_AS, &limit))
+		return 2;
+#endif
+	qputenv("QV4_FORCE_INTERPRETER", "1");
+	QCoreApplication app(argc, argv);
+	QFile in, out;
+	if (!in.open(stdin, QIODevice::ReadOnly) || !out.open(stdout, QIODevice::WriteOnly))
+		return 3;
+	auto script = in.read(65537);
+	if (script.size() > 65536)
+		return 4;
+	QJSEngine js;
+	auto result = js.evaluate(QString::fromUtf8(R"js(
 const nodes=Object.create(null);
 const escapeText=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 function element(tag) {
@@ -58,11 +72,18 @@ function preview(){
     return body;
   }).join("");
 }
-)js")+QString::fromUtf8(script)+"\n;preview();");
-    if(result.isError()){qWarning()<<result.toString();return 5;}
-    auto html=result;
-    if(html.isError()||!html.isString()) return 6;
-    auto data=html.toString().toUtf8();
-    if(data.isEmpty()||data.size()>65536) return 7;
-    return out.write(data)==data.size()?0:8;
+)js") + QString::fromUtf8(script) +
+							  "\n;preview();");
+	if (result.isError())
+	{
+		qWarning() << result.toString();
+		return 5;
+	}
+	auto html = result;
+	if (html.isError() || !html.isString())
+		return 6;
+	auto data = html.toString().toUtf8();
+	if (data.isEmpty() || data.size() > 65536)
+		return 7;
+	return out.write(data) == data.size() ? 0 : 8;
 }
