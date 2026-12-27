@@ -1,5 +1,7 @@
 # camelliaMd
 
+**简体中文** · [English](README.en.md)
+
 <img src="resource/camellia.png" alt="camelliaMd" width="144">
 
 一款轻量级、离线 Markdown 编辑器，使用 C++23、Qt Widgets 和原生实时渲染。
@@ -11,12 +13,15 @@
 - 平台 Windows x64，Ubuntu 24.04 x64 为实验性支持
 - 项目许可证 [MIT](LICENSE)
 
-## 0.2.10 更新
+## 下载
 
-- 在「设置 → 常规」切换 English、日本語、简体中文或繁體中文，重启生效。未设置时跟随系统，不支持的语言使用英语。
-- 在「界面外观」中，字体选择框位于标签右侧。点击背景图片旁的「裁剪…」可拖动和缩放选框，原图不会改变。
-- 主键盘 Ctrl+1～6 设置标题级别，选中多行时可批量修改并一次撤销。
-- Ctrl+单击带链接的封面打开视频页。支持 `[![预览](cover.png)](https://example.org/watch)` 和视频标签的 `poster` 属性。B 站播放器可指定 `poster` 或 `cover`，未指定时显示视频链接。
+[下载 v0.2.10](https://github.com/yukigamau/camelliaMd/releases/tag/v0.2.10) · [双语发布说明](RELEASE.md) · [Windows 使用指南](PORTABLE.md) · [Ubuntu 指南](UBUNTU.md)
+
+Windows x64 用户可选安装版（`-setup.exe`）或便携版（`.zip`）。Ubuntu 24.04 x64 用户请选择实验版（`.tar.gz`）。便携版请完整解压到可写目录，升级前备份 `data`。
+
+## v0.2 系列亮点
+
+v0.2.10 是 v0.1.23 之后的首个公开版本。现在可以在多个窗口同步编辑同一文档，用多光标批量修改文本，折叠标题，直接运行代码块，并导出 HTML、PDF 和 DOCX。界面支持简体中文、繁體中文、英语和日语，另提供 Ubuntu 24.04 x64 实验版。
 
 ## 功能
 
@@ -27,6 +32,7 @@
 - **文档导航**。大纲、文件侧栏、搜索、最近文件与收藏，支持相对路径和 LaTeX 补全。
 - **图片处理**。支持本地文件和剪贴板图片粘贴、相对及绝对路径、按需保存网络图片，以及图片和公式 PNG/SVG 导出。
 - **个性化外观**。深浅主题、系统跟随、玫红强调色、字体、组件样式、背景图片与亚克力效果。
+- **文档导出**。在「设置 → 导出」生成 HTML、PDF 或 DOCX，可选择打包本地资源、添加 PDF 目录或保留 DOCX 样式。
 - **文件管理**。自动保存、撤销重做、编码转换、只读保护、文件移动与本地资源复制。
 - **Windows 集成**。安装向导、卸载程序、Markdown 文件图标及“打开方式”注册。
 
@@ -61,9 +67,9 @@
 
 构建、测试和发布命令见 [Ubuntu 指南](UBUNTU.md)。开始页的「教程」使用 [Markdown 教程](prompt/markdown_tutorial.md)，打开后可另存为新文档。
 
-## Windows 从空目录构建
+## Windows 从源码构建
 
-在项目根目录启动 PowerShell，选择一个尚不存在的构建目录。工具不会覆盖现有目录。
+在项目根目录启动 PowerShell，选择一个尚不存在的构建目录。工具不会覆盖现有目录或同名发布包。请先阅读下方「本机依赖」。
 
 ```powershell
 .\tools\release.cmd v0.2.10

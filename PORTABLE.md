@@ -1,5 +1,9 @@
 # camelliaMd 0.2.10 · Windows x64
 
+[简体中文](#简体中文) · [English](#english)
+
+## 简体中文
+
 安装版默认位于 `C:\Program Files\camelliaMd`，下文的 `data` 目录位于 `%LOCALAPPDATA%\camelliaMd`。便携版仍使用程序旁的 `data`。安装后可在 Windows「打开方式」中选择 camelliaMd，设为默认后使用其 Markdown 文件图标。在「已安装的应用」中卸载会保留个人数据。
 
 ### 0.2.10 更新
@@ -132,7 +136,7 @@
 - 使用 $...$ 或单独成行的 $$ 定界数学公式。流程图使用 mermaid 围栏，首行为 flowchart 或 graph。
 - 点击代码块首行右侧的「复制」，只复制围栏内的内容，保留空行与缩进。代码使用四空格宽的制表位，保存时保留 Tab 字符。
 - 高亮围栏名为 cpp、python、javascript，也支持 c++、cxx、py、js。C++ 配色参考 Visual Studio 深浅色主题。类型和函数基于词法与上下文识别，复杂模板、原始字符串等可能不完整。
-- 支持标题、引用、列表、表格、文字样式、链接文字及文档目录下的相对路径图片。不会自动下载网络图片。
+- 支持标题、引用、列表、表格、文字样式、链接文字及文档目录下的相对路径图片。预览网络图片会请求远程地址，保存到本地需另行选择。
 - 以物理行为基本编辑块，复杂嵌套、跨行语法、特殊 TeX 宏与部分 Mermaid 扩展可能无法完整显示。失败时可继续编辑原文。未修改时保留原文件字节，编辑后按原文首个换行符统一换行。
 - camelliaRender.exe 是按需启动的本地绘制助手。请保留 res、平台插件、DLL 和 licenses 目录。
 
@@ -149,3 +153,100 @@ camelliaMd 的原创代码采用 MIT License，完整文本见安装目录中的
 Qt 6.12.1 Core / Gui / Widgets / Svg / Qml / Network 及插件动态链接，许可与组件清单见 licenses/Qt。可用相同 ABI 的兼容库替换，允许为调试这些库的修改而进行必要的逆向工程。Qt 源码 https://download.qt.io/archive/qt/6.12/6.12.1/submodules/ 。MSVC 运行库 来自 Microsoft Visual C++ Redistributable。
 
 MD4C、MicroTeX、Tree-sitter 和 mermaid-rs-renderer 的许可证见 licenses。MicroTeX 字体许可见 res/fonts/licences 和 res 下的语言子目录。Rust 依赖许可按 crate 名和版本分列。
+
+---
+
+## English
+
+### Install, launch and upgrade
+
+- **Installer.** The default location is `C:\Program Files\camelliaMd`. Personal data lives in `%LOCALAPPDATA%\camelliaMd\data`. Select camelliaMd in Windows **Open with** and set it as the default to use its Markdown file icon. Uninstalling from Installed apps preserves personal data.
+- **Portable.** Extract the entire ZIP to a writable directory and run `camelliaMd.exe`. Keep the DLLs, plugins, helpers, `res` and `licenses` together. Settings and history live in `data` beside the executable. Reading local documents requires no network connection or separate installation of Qt, Rust or Node.js.
+- **Upgrade.** Close the app and back up `data`. Extract a new portable version into a fresh folder and copy `data` back. Older `camelliaMd.ini` and `camelliaMd.ini.history.json` files placed beside the executable are copied on first use without overwriting existing settings. Remove personal data before sharing a portable copy.
+- **Start writing.** Launch with a file path or drag a UTF-8 file onto the program icon. Ctrl+O opens Home, where you can start a blank document, open the Chinese tutorial, revisit recent files and favorites, or browse local files.
+
+### New in 0.2.10
+
+- Select English, Japanese, Simplified Chinese or Traditional Chinese under **Settings → General → Language**. Restart to apply. With no saved choice, the app follows the system language and falls back to English.
+- In **Appearance**, the UI font picker sits beside its label. Choose a background, click **Crop…**, drag the frame and use the wheel to zoom. The crop leaves the original file unchanged.
+- Use Ctrl+1 through Ctrl+6 on the number row to set a heading level. Select multiple lines for a batch change and undo it with one Ctrl+Z.
+- Ctrl+click a linked thumbnail to open the video page. Use `[![Preview](cover.png)](https://example.org/watch)` or a `video` tag with `poster`. Bilibili embeds support `poster` and `cover`. Without a thumbnail, the editor displays a link.
+
+### Editing and navigation
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+N / Ctrl+S / Ctrl+Shift+S | New, save, save as |
+| Ctrl+Z / Ctrl+Y | Undo, redo |
+| Ctrl+B / Ctrl+I | Toggle bold or italic on one line. With no selection, insert paired markers. |
+| Ctrl+/ | Switch between live editing and uniformly sized source text in the same document |
+| `Ctrl+\` | Show or hide the outline and file sidebar |
+| Ctrl+Shift+8 | Toggle visual break marks |
+| Ctrl+F | Search visible text. Click the magnifier to search source. |
+| Enter or F3 / Shift+Enter or Shift+F3 | Next or previous match. Esc returns to editing. |
+| F12 | Jump from a reference link to its definition |
+| Alt+= | Insert display math at the start of a line, inline math elsewhere |
+| Ctrl+mouse wheel / Ctrl+0 | Zoom from 50% to 250% or reset to 100% |
+| Ctrl+, | Open settings. Use the back arrow to save or Esc to discard changes. |
+
+Move into a paragraph to reveal its Markdown. Click an equation or flowchart to edit its source. Move away to render it again. Distant inline equations can stay visible as you type. Click the left margin to select a visual line. The toolbar also toggles strikethrough and inline code.
+
+**Multiple cursors.** Alt+click adds or removes a cursor. Alt+drag vertically places aligned cursors, and dragging horizontally as well selects a rectangle using glyph positions. Type, paste, cut, copy, backspace or delete across lines in source mode. Esc returns to one cursor. Tab indents selected lines. Type `*` or `$` to wrap a selection. In code, opening brackets and quotes also wrap selections.
+
+**Outline and files.** Click a heading to jump, use the triangle to fold it, or use the up arrow to reach text before the first heading. The outline menu can promote (M), demote (T), move up/down (V/N), insert before/after (B/A), add a subheading (U), delete (D), select a section (S), expand/collapse all (E/C) or change visible levels (H). Section operations include descendants and support undo. A new subheading follows the existing subtree. Level six has no children. The Files view starts in the document folder or the system Documents folder. Double-click or press Enter to open a file as text. Double-click `..` to go up.
+
+**Windows and search.** New Window opens the same document with a separate cursor and scroll position. Edits and save state stay synchronized. Opening or creating another document preserves the original window. The status-bar count can include or exclude Markdown markup. Visible-text search crosses formatting and link markers, so a source selection may contain markup.
+
+### Paragraphs, lists and tables
+
+- Double breaks are enabled by default. Enter starts a paragraph, and arrow keys skip its hidden separator. Additional blank lines stay visible. Use source mode to edit separators. Shift+Enter adds four spaces on the next body line and inserts a normal newline inside code or display math.
+- Break marks are display-only. A single newline shows ¶, a paragraph break or two trailing spaces show ↵, and a backslash break shows ↓. Automatic wrapping has no mark. Rendered tables, display equations and flowcharts hide internal source breaks.
+- Enter continues a list or quote. Press Enter on an empty item to exit. Use a tab or four spaces for a sublist. Ordered lists follow the first number. Circled lists run from ① through ㊿ and use double breaks. Click a task box to switch between `- [ ]` and `- [x]`. Use `> ` followed by text for a quote.
+- Type `|A|B|C|` on its own line and press Enter to create the separator and first row. Tab and Shift+Tab move between cells. Enter adds a row, Ctrl+Shift+Right adds a column and Ctrl+Enter exits. Arrow keys cross cell boundaries. Delete data rows or columns while retaining the header and at least one column. Alignment defaults to left. Use `:---`, `:---:` or `---:` for left, center or right alignment.
+
+### Math, code and HTML
+
+Use `$…$` or `\(…\)` for inline math, and standalone `$$` lines or `\[…\]` for display math. See `examples/ai-math.md`. Type a backslash inside paired delimiters to complete a LaTeX command. Use the arrow keys, Tab and Esc to navigate, confirm or dismiss. The conversion tool changes bracket delimiters to dollar signs outside code. Use a fenced `mermaid` block beginning with `flowchart` or `graph` for flowcharts.
+
+Fenced code supports language completion and highlighting for C++, C#, Python, JavaScript and Mermaid. Common aliases include `cpp`, `c++`, `cxx`, `py` and `js`. Ctrl+A inside a code span or block selects its contents. Copy excludes the fences and retains indentation. Tabs occupy four spaces. The Tab switch controls whether typing inserts tabs or spaces. The conversion menu handles prose and code separately and can replace tabs inside prose with `&#9;`.
+
+**Run only trusted code.** Save the document before running Python, C#, batch, PowerShell, Bash or cmd blocks. After confirmation, the temporary script runs from the document directory with your account permissions. Install the relevant runtime, including an SDK supporting `dotnet run --file` for C#. Press any key when finished. The script section of Info can clear the app’s own runtime cache without deleting shared dependencies.
+
+Common HTML elements and entities are supported. `&#9;` and `&#x9;` display as tabs outside code. Color swatches beside RGB, RGBA, RRGGBB and RRGGBBAA values are visual only. A standalone `<script>` block runs only when you explicitly preview it with `camelliaScript.exe`. The helper supports basic element creation, appending and `innerHTML`. It does not implement full browser layout or external scripts. Preview does not write back to the document.
+
+### Images, links and export
+
+- Paste from Word or the web to convert clipboard HTML to Markdown. Some tags remain HTML and complex layouts may change. Paste local images as relative paths when possible. Unsaved files and different drives may require absolute paths. Save the document before naming a pasted clipboard PNG. The default image subfolder is `.images`, configurable under General.
+- Previewing remote images or posters requests their URLs. You can save an image locally or insert its link. Downloads have size, time and redirect limits. Ctrl+click an ordinary image to open it, or an internal link to jump to a heading. Right-click a local link to open its folder.
+- In a saved document, type `[](./`, `![](./` or `[](../` to complete local paths. Use the arrow keys, Tab and Esc. Selecting a folder lets you continue into it.
+- Right-click images, equations or Mermaid diagrams to export PNG or SVG. Bitmap images remain embedded bitmaps in SVG. **Settings → Export** offers HTML, PDF and DOCX. Single-file HTML can embed local images. Folder export converts linked Markdown files and copies relative local resources, leaving web URLs as links. PDF can include a contents page. DOCX can preserve or clear formatting. Complex tables, equations and HTML may look different after export.
+
+### Settings, files and recovery
+
+- Under **Appearance**, filter fonts by typing. Missing fonts fall back to Microsoft YaHei UI or a system font. New profiles follow the system theme. Clear the accent field to restore `#F486A5`. Backgrounds load from the original path, so you may need to select the image again after moving the app. Blur uses a local image and theme tint. Brightness defaults to −50 in dark mode and +50 in light mode for a new image.
+- **Styles** stores separate light and dark settings and supports JSON import and export. Set font, size, color, bold and italic for body text, headings, quotes, lists, inline formatting, links, code and table cells. Components can inherit font settings. Reset a custom code text color to restore syntax colors. Styles do not change the Markdown file.
+- Autosave defaults to every ten minutes for changed documents with a path. Save new files manually first. If the disk copy changed externally, autosave skips it. Review the file and use Save As. Unedited files retain their bytes. Edited files follow the first newline style, and three or more trailing newlines are reduced to two.
+- Click the encoding in the status bar to reopen or convert a file. Supported formats include UTF-8 with or without BOM, UTF-16 LE/BE, GB18030, GBK, Big5 and Windows-1252. Conversion stops if the target cannot represent all characters. Choose the actual encoding for legacy files without a BOM.
+- **Info** shows file size, character counts, dates and path actions. Protection changes the Windows read-only attribute. Moving a document can copy relative files within its directory tree, including linked Markdown resources. Cutting requires confirmation. Parent paths, absolute paths, remote files and symlinks are excluded. Conflicts stop the move.
+- Settings use `data/settings/camelliaMd.ini`. Reading positions, absolute paths, timestamps and favorites use `data/histroy/history.json` (spelling as stored). Click the star to toggle favorites. History import merges favorites and keeps newer records. Resume reading from the prompt or enable automatic restoration. Right-click a recent entry to open it read-only, copy its path, locate it or remove the entry. Confirmed file deletion moves the file to the Recycle Bin.
+
+### Changes in earlier 0.2 releases
+
+| Version | Highlights |
+| --- | --- |
+| 0.2.9 | Home tutorial, nested quotes, indented code, C# highlighting, reference navigation, table alignment and deletion, improved vertical cursor movement |
+| 0.2.8 | HTML, PDF and DOCX export, per-component font sizes, revised line spacing, margin selection and character counts |
+| 0.2.7 | Mermaid branch routing, HTML export with diagrams, reading position and window snapping fixes |
+| 0.2.6 | Page edges, break marks, code selection, list alignment and script cache cleanup |
+| 0.2.5 | Windows snapping, reading position restoration, language completion, image handling and table navigation |
+| 0.2.4 | Remote images, decoded link labels, heading folding, hanging indents and improved flowchart connectors |
+| 0.2.3 | Multiple cursors, rectangular selection, centered images and file location shortcuts |
+| 0.2.1 | Shared document windows, rich paste, script execution, image management, math conversion, list continuation and export of rendered artwork |
+
+### Limits and licenses
+
+The editor works primarily with physical lines. Complex nesting, multiline constructs, unusual TeX macros, C++ syntax and some Mermaid extensions may render incompletely. Source remains editable if rendering fails. Keep `camelliaRender.exe` with the application.
+
+Original code is MIT-licensed. See `LICENSE`. ChatGPT assisted with the main code, build scripts and tests. yukigamau set the requirements and design direction and maintains the project. See `licenses/THIRD_PARTY_NOTICES.md` for third-party terms.
+
+Qt 6.12.1 Core, Gui, Widgets, Svg, Qml, Network and plugins are dynamically linked. ABI-compatible replacements are allowed, as is reverse engineering necessary to debug modifications to these libraries. See `licenses/Qt` and the [Qt source archive](https://download.qt.io/archive/qt/6.12/6.12.1/submodules/). Microsoft supplies the Visual C++ Redistributable. See `licenses` for MD4C, MicroTeX, Tree-sitter, mermaid-rs-renderer and individual Rust crates. Font licenses are in `res/fonts/licences` and language-specific resource folders.

@@ -1,5 +1,9 @@
 # 第三方组件与许可
 
+[简体中文](#简体中文) · [English](#english)
+
+## 简体中文
+
 camelliaMd 的原创代码采用 MIT License（见根目录的 LICENSE）。第三方代码、字体、运行库与工具仍分别受其自身许可证约束。
 
 | 组件 | 用途 | 许可与来源 |
@@ -18,3 +22,26 @@ camelliaMd 的原创代码采用 MIT License（见根目录的 LICENSE）。第�
 Qt 库及插件动态链接，可由用户替换为 ABI 兼容版本。允许为调试这些库的修改而进行必要的逆向工程。Qt 6.12.1 对应上游源码位于 [Qt 源码归档](https://download.qt.io/archive/qt/6.12/6.12.1/submodules/)。
 
 公开分发二进制文件时，需继续满足所用 Qt 组件的 LGPL 或其他适用许可，包括提供实际分发版本的完整对应源码及修改、保留许可和版权声明。详见 [Qt 对 LGPL 的说明](https://www.qt.io/development/open-source-lgpl-obligations)。
+
+---
+
+## English
+
+Original camelliaMd code is licensed under the MIT License (see `LICENSE` at the project root). Third-party code, fonts, runtimes and tools retain their own licenses.
+
+| Component | Purpose | License and source |
+| --- | --- | --- |
+| MD4C 0.6.0 | Markdown parsing | MIT. See `third_party/md4c/LICENSE.md` or `licenses/MD4C.md` in the distribution. [Repository](https://github.com/mity/md4c) |
+| MicroTeX | LaTeX rendering | MIT. See the resource directory for separate font licenses. [Repository](https://github.com/NanoMichael/MicroTeX) |
+| Tree-sitter | Syntax highlighting | MIT. See `grammar/LICENSE.tree-sitter.txt` or `licenses/Tree-sitter.txt` in the distribution. The repository retains the headers needed by the generated parsers. [Repository](https://github.com/tree-sitter/tree-sitter) |
+| mermaid-rs-renderer 0.3.1 | Mermaid diagram rendering | MIT. See `bridge/Cargo.lock` for exact transitive dependency versions. [Crate](https://crates.io/crates/mermaid-rs-renderer) |
+| Qt 6.12.1 | Native windows, widgets, text, graphics and the script helper | The dynamically linked modules and plugins used here are available under LGPL-3.0. [Qt licensing](https://www.qt.io/development/open-source-lgpl-obligations) |
+| Microsoft Visual C++ Redistributable | MSVC runtime | Microsoft redistribution terms |
+
+### Binary distributions
+
+The packaging scripts include the project’s MIT License, third-party notices and Rust dependency licenses. See `licenses/Qt` for Qt materials. MicroTeX font licenses remain with their resources.
+
+Qt libraries and plugins are dynamically linked and may be replaced with ABI-compatible versions. Reverse engineering necessary to debug modifications to these libraries is permitted. See the [Qt 6.12.1 source archive](https://download.qt.io/archive/qt/6.12/6.12.1/submodules/).
+
+Public binary distributions must comply with the LGPL or other applicable terms for the Qt components used. This includes providing the complete corresponding source for the versions distributed, including modifications, and retaining license and copyright notices. See [Qt’s LGPL guidance](https://www.qt.io/development/open-source-lgpl-obligations).
