@@ -7,6 +7,20 @@ export {
 	// Qinglan tokens and their light-paper counterparts.
 	namespace theme
 	{
+		inline bool followsSystem(const QSettings &prefs)
+		{
+			return prefs.value("view/followSystem", !prefs.contains("view/light")).toBool();
+		}
+		inline bool systemLight()
+		{
+			const auto scheme = qApp->styleHints()->colorScheme();
+			return scheme == Qt::ColorScheme::Light ||
+				   (scheme == Qt::ColorScheme::Unknown && qApp->palette().window().color().lightness() >= 128);
+		}
+		inline bool lightMode(const QSettings &prefs)
+		{
+			return followsSystem(prefs) ? systemLight() : prefs.value("view/light").toBool();
+		}
 		inline const QColor rose("#f486a5");
 		inline const QHash<QString, QString> lightColors{
 			{"#000000", "#ffffff"}, {"#ffffff", "#243342"}, {"#141414", "#f3f6fa"}, {"#383838", "#cbd5e1"},

@@ -1,7 +1,11 @@
 module;
 #include "locale_ui.h"
+#ifdef CAM_HARMONY_UI
+#include "desktop.h"
+#endif
 #include <filesystem>
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 #include <QtNetwork/QtNetwork>
 #include <md4c.h>
 #include "hash_equal.h"
@@ -355,296 +359,6 @@ void Editor::jumpTo(QTextBlock target)
 	project();
 	centerCursor();
 }
-void Editor::keyPressEvent(QKeyEvent *event)
-{
-	const bool headingDigit = event->key() >= Qt::Key_1 && event->key() <= Qt::Key_6;
-	if (headingDigit && event->modifiers() == (Qt::ControlModifier | Qt::KeypadModifier))
-	{
-		event->ignore();
-		return;
-	}
-	if (!isReadOnly() && headingDigit && event->modifiers() == Qt::ControlModifier)
-	{
-        auto c=textCursor();
-        auto first=document()->findBlock(c.selectionStart());
-        auto last=document()->findBlock(qMax(c.selectionStart(),c.selectionEnd()-1));
-        QString prefix=QString(event->key()-Qt::Key_0,'#')+" ";
-        static const QRegularExpression heading(R"(^ {0,3}#{1,6}(?:[ \t]+|$))");
-        c.beginEditBlock();
-        for(auto b=last;b.isValid() && b.blockNumber()>=first.blockNumber();b=b.previous()){
-            if(b.userState()>0 || b.previous().userState()>0 || (first!=last && b.text().trimmed().isEmpty())) continue;
-            auto old=heading.match(b.text());
-            QTextCursor line(b);
-            if(old.hasMatch()) line.setPosition(b.position()+old.capturedLength(),QTextCursor::KeepAnchor);
-            if(line.selectedText()!=prefix) line.insertText(prefix);
-        }
-        c.endEditBlock();
-        setTextCursor(c);
-        schedule();
-        return;
-    }
-    if (event->key() == Qt::Key_F12)
-	{
-		jumpTo(referenceAt(textCursor()));
-		return;
-	}
-	if (event->matches(QKeySequence::SelectAll))
-	{
-		auto c = textCursor();
-		auto b = c.block();
-		if (b.userState() > 0 || b.previous().userState() > 0)
-		{
-			auto start = b;
-			while (start.previous().isValid() && start.previous().userState() > 0)
-				start = start.previous();
-			auto end = start;
-			while (end.userState() > 0 && end.next().isValid())
-				end = end.next();
-			if (start.next().isValid())
-			{
-				c.setPosition(start.next().position());
-				c.setPosition(
-					qMax(c.position(), end.userState() > 0 ? end.position() + end.length() - 1 : end.position() - 1),
-					QTextCursor::KeepAnchor);
-				setTextCursor(c);
-			}
-			return;
-		}
-		static const QRegularExpression spans(R"((?<![\\\x60])(\x60+)(?!\x60)(.+?)(?<!\x60)\1(?!\x60))");
-		auto matches = spans.globalMatch(b.text());
-		while (matches.hasNext())
-		{
-			auto m = matches.next();
-			if (c.positionInBlock() < m.capturedStart() || c.positionInBlock() >= m.capturedEnd())
-				continue;
-			c.setPosition(b.position() + m.capturedStart(2));
-			c.setPosition(b.position() + m.capturedEnd(2), QTextCursor::KeepAnchor);
-			setTextCursor(c);
-			return;
-		}
-		selectAll();
-		return;
-	}
-	if (boxMode && boxKey(event))
-	{
-		event->accept();
-		return;
-	}
-	if (!isReadOnly() && textCursor().hasSelection() && selectionKey(event))
-		return;
-	if (!isReadOnly() && choices->handle(event))
-		return;
-	if (!highlight->sourceMode && !(event->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier)) &&
-		(event->key() == Qt::Key_Up || event->key() == Qt::Key_Down))
-	{
-		auto c = textCursor();
-		if (verticalX < 0)
-			verticalX = cursorRect(c).x() - qRound(contentOffset().x());
-		bool down = event->key() == Qt::Key_Down;
-		auto mode = event->modifiers().testFlag(Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor;
-		do
-		{
-			c.setVerticalMovementX(verticalX);
-			if (!c.movePosition(down ? QTextCursor::Down : QTextCursor::Up, mode))
-				return;
-		} while (foldedBlocks.contains(c.blockNumber()) ||
-				 (c.block().text().isEmpty() && c.block().next().isValid() && c.block().previous().isValid() &&
-				  !c.block().previous().text().trimmed().isEmpty() && c.block().userState() <= 0 &&
-				  c.block().previous().userState() <= 0));
-		QScopedValueRollback guard(movingVertically, true);
-		setTextCursor(c);
-		ensureCursorVisible();
-		schedule();
-		return;
-	}
-	if (doubleBreak && !highlight->sourceMode && !isReadOnly() && event->key() == Qt::Key_Backspace &&
-		!(event->modifiers() & ~Qt::KeypadModifier))
-	{
-		auto c = textCursor();
-		auto prev = c.block().previous();
-		if (!c.hasSelection() && !c.positionInBlock() && prev.isValid() && prev.text().isEmpty() &&
-			prev.previous().isValid() && !prev.previous().text().trimmed().isEmpty() && prev.userState() <= 0 &&
-			prev.previous().userState() <= 0 && !foldedBlocks.contains(prev.blockNumber()))
-		{
-			c.setPosition(prev.position() - 1, QTextCursor::KeepAnchor);
-			c.removeSelectedText();
-			setTextCursor(c);
-			return;
-		}
-	}
-	if (!isReadOnly() && !highlight->sourceMode && !textCursor().hasSelection())
-	{
-		auto current = textCursor();
-		auto p = previews.value(current.blockNumber());
-		auto table = richTable(p.rich.get());
-		if (table && p.first < p.last && document()->findBlockByNumber(p.first).text().contains('|') &&
-			!(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) &&
-			(!event->text().isEmpty() || event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace))
-		{
-			int row = qBound(0, current.blockNumber() - p.first - 1, table->rows() - 1);
-			int column = qBound(0, int(current.block().text().left(current.positionInBlock()).count('|')) - 1,
-								table->columns() - 1);
-			openCell(p.first, row, column);
-			if (gridStart >= 0 && event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter)
-				QApplication::sendEvent(cell, event);
-			return;
-		}
-	}
-	if (!isReadOnly() && event->key() == Qt::Key_Tab && !(event->modifiers() & ~Qt::KeypadModifier))
-	{
-		auto c = textCursor();
-		c.beginEditBlock();
-		auto line = c.block().text();
-		auto pad = literalTab ? QString("\t") : QString("    ");
-		auto q = quote.match(line);
-		auto num = ordered.match(line);
-		auto ring = editing::circled.match(line);
-		auto bullet = editing::bullet.match(line);
-		auto atMarker = [&](const QRegularExpressionMatch &m)
-		{
-			return c.block().userState() <= 0 && m.hasMatch() && c.positionInBlock() == m.capturedEnd();
-		};
-		if (atMarker(q))
-			c.insertText("> ");
-		else if (atMarker(num) || atMarker(ring) || atMarker(bullet))
-		{
-			QTextCursor head(c.block());
-			auto m = num.hasMatch() ? num : ring;
-			if (m.hasMatch())
-			{
-				head.setPosition(c.block().position() + m.capturedStart(2));
-				head.setPosition(c.block().position() + m.capturedEnd(2), QTextCursor::KeepAnchor);
-				head.insertText(num.hasMatch() ? "1" : "①");
-			}
-			head.movePosition(QTextCursor::StartOfBlock);
-			head.insertText(pad);
-		}
-		else
-			c.insertText(pad);
-		normalizeLists(c);
-		c.endEditBlock();
-		setTextCursor(c);
-		return;
-	}
-	if (!isReadOnly() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
-		!(event->modifiers() & ~Qt::KeypadModifier) && continueMarkup())
-		return;
-	if (!highlight->sourceMode && !(event->modifiers() & ~Qt::ShiftModifier) &&
-		(event->key() == Qt::Key_Left || event->key() == Qt::Key_Right))
-	{
-		auto old = textCursor();
-		QPlainTextEdit::keyPressEvent(event);
-		bool forward = event->key() == Qt::Key_Right;
-		auto c = textCursor();
-		auto b = c.block();
-		if (b != old.block() && b.text().isEmpty() && b.userState() <= 0 && b.previous().isValid() &&
-			!b.previous().text().trimmed().isEmpty() && b.next().isValid())
-		{
-			auto mode = event->modifiers() & Qt::ShiftModifier ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor;
-			auto target = b;
-			if (target.isValid() && target.text().isEmpty() && target.userState() <= 0)
-				target = forward ? target.next() : target.previous();
-			if (!target.isValid() && forward)
-				target = document()->lastBlock();
-			if (target.isValid())
-			{
-				c.setPosition(target.position() + (forward ? 0 : target.length() - 1), mode);
-				setTextCursor(c);
-			}
-		}
-		return;
-	}
-	const bool paragraph = doubleBreak && !highlight->sourceMode && !(event->modifiers() & ~Qt::KeypadModifier);
-	if (isReadOnly() || (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter) ||
-		(!paragraph && (event->modifiers() & ~Qt::KeypadModifier) != Qt::ShiftModifier))
-	{
-		const auto key = event->key();
-		const bool printable = !event->text().isEmpty() && event->text().at(0).isPrint() &&
-							   !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
-		const bool adjust =
-			!isReadOnly() && (key == Qt::Key_Backspace || key == Qt::Key_Delete || event->matches(QKeySequence::Cut) ||
-							  (printable && (textCursor().hasSelection() ||
-											 (event->text().size() == 1 &&
-											  (event->text()[0].isSpace() || event->text()[0] == '.' ||
-											   event->text()[0] == ')' || editing::circleNumber(event->text()[0]))))));
-		if (adjust)
-		{
-			auto c = textCursor();
-			int rev = document()->revision();
-			c.beginEditBlock();
-			QPlainTextEdit::keyPressEvent(event);
-			if (document()->revision() != rev)
-			{
-				auto current = textCursor();
-				c.setPosition(current.anchor());
-				c.setPosition(current.position(), QTextCursor::KeepAnchor);
-				normalizeLists(c);
-				setTextCursor(c);
-			}
-			c.endEditBlock();
-		}
-		else
-			QPlainTextEdit::keyPressEvent(event);
-		return;
-	}
-	auto cursor = textCursor();
-	cursor.beginEditBlock();
-	cursor.removeSelectedText();
-	auto block = cursor.block();
-	const auto prefix = block.text().left(cursor.positionInBlock());
-	// The highlighter carries fence state across code and Mermaid source lines.
-	bool literal = block.previous().userState() > 0 || block.userState() > 0;
-	if (!literal)
-	{
-		for (auto b = block; b.isValid(); b = b.previous())
-		{
-			if (b.userState() > 0 || b.previous().userState() > 0)
-				continue;
-			auto line = b.text().trimmed();
-			if (line == "$$")
-				literal = !literal;
-			if (line.startsWith("\\["))
-			{
-				auto end = texmarks::display(b);
-				if (end.isValid() && end.blockNumber() >= block.blockNumber())
-				{
-					literal = true;
-					break;
-				}
-				if (!end.isValid() && texmarks::closing(line, ']') < 0)
-				{
-					literal = true;
-					break;
-				}
-			}
-			if (line.endsWith("\\]") && !literal)
-				break;
-		}
-	}
-	QString keep;
-	if (!literal && editing::indent(prefix) >= 4)
-		keep = editing::prefix(prefix);
-	if (literal && block.userState() > 0)
-	{
-		auto start = block;
-		while (start.previous().isValid() && start.previous().userState() > 0)
-			start = start.previous();
-		auto marker = editing::fence.match(start.text());
-		if (marker.hasMatch())
-			keep = start.text().left(marker.capturedStart(1));
-	}
-	if (paragraph && !literal)
-		cursor.insertBlock();
-	if (!paragraph && !literal)
-		keep = editing::prefix(prefix) + "    ";
-	cursor.insertBlock();
-	if (!keep.isEmpty())
-		cursor.insertText(keep);
-	normalizeLists(cursor);
-	cursor.endEditBlock();
-	setTextCursor(cursor);
-	event->accept();
-}
 
 void Editor::normalizeLists(QTextCursor &cursor)
 {
@@ -738,7 +452,11 @@ void Editor::setZoom(int percent)
 }
 void Editor::applyFonts()
 {
+#ifdef CAM_HARMONY_UI
+	auto face = styles.value(appearance::Body).font(ui::deviceFont());
+#else
 	auto face = styles.value(appearance::Body).font(QFont(ui::defaultFamily(), 12));
+#endif
 	face.setPointSizeF(appearance::pointSize(styles, appearance::Body) * zoom / 100);
 	setFont(face);
 	highlight->rehighlight();
@@ -783,6 +501,11 @@ void Editor::pump()
 	if (!running.isEmpty() || jobs.isEmpty())
 		return;
 	running = jobs.dequeue();
+#ifdef CAM_HARMONY_UI
+	harmony::async(this, [key = running] {
+		return harmony::render(key.mid(2), key[1] == 'G', key[0] == 'L');
+	}, [this](QImage image) { finished(true, std::move(image)); });
+#else
 	QStringList args{running[1] == 'G' ? "--flow" : "--math"};
 	if (running[0] == 'L')
 		args << "--light";
@@ -793,15 +516,18 @@ void Editor::pump()
 		worker.closeWriteChannel();
 		timeout.start(5000);
 	}
+#endif
 }
-void Editor::finished(bool ok)
+void Editor::finished(bool ok, QImage im)
 {
 	timeout.stop();
 	auto key = running;
 	running.clear();
+#ifndef CAM_HARMONY_UI
 	auto bytes = worker.readAllStandardOutput();
 	worker.readAllStandardError();
-	auto im = ok ? QImage::fromData(bytes, "PNG") : QImage{};
+	im = ok ? QImage::fromData(bytes, "PNG") : QImage{};
+#endif
 	if (ok && !im.isNull())
 	{
 		im.setDevicePixelRatio(2);
@@ -830,21 +556,6 @@ QImage Editor::fetch(const QString &source)
 	return {};
 }
 
-static const QRegularExpression task(R"(^\s*(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$))");
-
-// Link labels written by URL tools often keep %20/%E4.. escapes. Decode
-// them only for display; the stored href stays untouched.
-static QString linkLabel(const QString &value)
-{
-	if (!value.contains('%'))
-		return value;
-	const QByteArray raw = value.toUtf8();
-	const QByteArray decoded = QByteArray::fromPercentEncoding(raw);
-	if (decoded == raw)
-		return value;
-	const QString text = QString::fromUtf8(decoded);
-	return text.isEmpty() ? value : text;
-}
 // Load remote pictures as decoded QImages only. Nothing fetched here is fed
 // to a shell, script engine or HTML renderer: only QImageReader touches it.
 void Editor::requestRemoteImage(const QString &source)
@@ -926,201 +637,57 @@ static VideoPreview videoPreview(const QString &source)
         else poster=value;
     }
     QUrl url(target);
-    if(!url.isValid() || (url.scheme()!="https" && url.scheme()!="http")) return {};
-    QString title=url.host();
-    if(url.host()=="player.bilibili.com"){
-        QUrlQuery query(url);
-        auto id=query.queryItemValue("bvid");
-        if(!QRegularExpression("^BV[a-zA-Z0-9]+$").match(id).hasMatch()) return {};
-        target="https://www.bilibili.com/video/"+id+"/";
-        auto page=query.queryItemValue("p").toInt();
-        if(page>1) target+="?p="+QString::number(page);
-        title="Bilibili · "+id;
-        if (poster.isEmpty())
-            poster = query.queryItemValue("poster", QUrl::FullyDecoded);
-        if (poster.isEmpty())
-            poster = query.queryItemValue("cover", QUrl::FullyDecoded);
-        if (poster.startsWith("//"))
-            poster.prepend("https:");
-    }else if((url.host()=="www.youtube.com" || url.host()=="www.youtube-nocookie.com") && url.path().startsWith("/embed/")){
-        auto id=url.path().section('/',2,2);
-        if(!QRegularExpression("^[a-zA-Z0-9_-]+$").match(id).hasMatch()) return {};
-        target="https://www.youtube.com/watch?v="+id;
-        if(poster.isEmpty()) poster="https://img.youtube.com/vi/"+id+"/0.jpg";
-        title="YouTube · "+id;
-    }
-    return {target,poster,title};
-}
-Editor::Preview Editor::paragraph(QString source, int width, int number, int digits)
-{
-	using E = cam::Event;
-	if (source.size() > 65536 || source.trimmed().isEmpty())
+	if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))
 		return {};
-	if (source.trimmed().startsWith('>') && !quote.match(source).hasMatch())
-		source.insert(source.indexOf('>'), '\\');
-	// MD4C emits link start/end with no text for [](...). Rewrite the
-	// destination into the label so the target stays visible as a link.
-	if (source.contains("[]("))
+	QString title = url.host();
+	if (url.host() == "player.bilibili.com")
 	{
-		int ticks = 0;
-		for (int i = 0; i < source.size(); ++i)
-		{
-			if (source[i] == '\\')
-			{
-				++i;
-				continue;
-			}
-			if (source[i] == '\x60')
-			{
-				int run = 1;
-				while (i + run < source.size() && source[i + run] == '\x60')
-					++run;
-				if (!ticks || ticks == run)
-					ticks = ticks ? 0 : run;
-				i += run - 1;
-				continue;
-			}
-			if (ticks || (i > 0 && source[i - 1] == '!') || QStringView(source).mid(i, 3) != u"[](")
-				continue;
-			int depth = 0, j = i + 3;
-			for (; j < source.size(); ++j)
-			{
-				if (source[j] == '\\')
-				{
-					++j;
-					continue;
-				}
-				if (source[j] == '(')
-					++depth;
-				else if (source[j] == ')')
-				{
-					if (!depth)
-						break;
-					--depth;
-				}
-			}
-			if (j >= source.size())
-				continue;
-			auto url = source.mid(i + 3, j - (i + 3));
-			source.replace(i, j - i + 1, "[" + url + "](" + url + ")");
-			i += url.size() * 2 + 3;
-		}
-	}
-	source = texmarks::normalize(source);
-	bool circle = appearance::circled.match(source).hasMatch();
-	const bool list = editing::ordered.match(source).hasMatch() || editing::bullet.match(source).hasMatch() || circle;
-	int indentation = editing::indent(source);
-	if (indentation > 0 && !source.contains('\n'))
-	{
-		int pos = 0;
-		while (pos < source.size() && (source[pos] == ' ' || source[pos] == '\t'))
-			++pos;
-		source = source.mid(pos);
-	}
-
-    if (source.trimmed().startsWith('<')){
-        auto video=videoPreview(source);
-        if(!video.target.isEmpty()){
-            auto label="▶ "+video.title;
-            if(!video.poster.isEmpty() && !video.poster.contains(QRegularExpression("[<>\\r\\n]")))
-                label="!["+label+"](<"+video.poster+">)";
-            source="["+label+"](<"+QString::fromLatin1(QUrl(video.target).toEncoded())+">)";
-        }
-    }
-	static const QRegularExpression escapePattern(R"(\\[!-/:-@\[-\x60{-~])");
-	bool escaped = escapePattern.match(source).hasMatch();
-	if (!escaped && !source.contains('<') && !firstIndent && !circle && !source.contains('&') &&
-		!source.contains('|') && !source.contains(QRegularExpression(R"([\[\]*_~#$>\x60]|^\s*([-+]|\d+[.)]))")))
-		return {};
-	// Keep glyphs as text until the widget paint pass, including fractional DPI.
-	auto layoutDoc = std::make_shared<QTextDocument>();
-	auto &doc = *layoutDoc;
-	doc.setUndoRedoEnabled(false);
-	doc.documentLayout()->setPaintDevice(viewport());
-	doc.setDocumentMargin(0);
-	doc.setDefaultFont(font());
-	auto opt = doc.defaultTextOption();
-	opt.setTabStopDistance(tabStopDistance());
-	opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-	doc.setDefaultTextOption(opt);
-	using namespace appearance;
-	auto css = [&](int role)
-	{
-		const auto spec = specs[role];
-		const auto s = styles.value(role);
-		QString out;
-		if (s.color.isValid())
-			out += QString("color:rgb(%1,%2,%3);").arg(s.color.red()).arg(s.color.green()).arg(s.color.blue());
-		else if (spec.color)
-			out += "color:" + QString(spec.color) + ";";
-		if (!s.family.isEmpty())
-		{
-			auto name = s.family;
-			name.remove(QRegularExpression("[;{}'\"]"));
-			out += "font-family:\"" + name.toHtmlEscaped() + "\";";
-		}
-		if (s.points >= 0 || role == Body)
-			out += "font-size:" + QString::number(appearance::pointSize(styles, role) * zoom / 100.) + "pt;";
-		if (s.bold || spec.bold)
-			out += s.bold.value_or(spec.bold) ? "font-weight:bold;" : "font-weight:normal;";
-		if (s.italic || spec.italic)
-			out += s.italic.value_or(spec.italic) ? "font-style:italic;" : "font-style:normal;";
-		return out;
-	};
-	auto span = [&](int role)
-	{
-		return "<span style='" + css(role) + "'>";
-	};
-	const int quoteDepth = editing::depth(source);
-	QString padding =
-		!list && !quoteDepth && indentation > 0 ? QString("&nbsp;").repeated(qMin(80, indentation)) : QString();
-	QString html = padding, math;
-	if (circle)
-	{
-		auto m = appearance::circled.match(source);
-		html += span(List) + "<span style='color:#4994c4'>" + m.captured(2) + "</span>";
-		if (!m.captured(3).isEmpty())
-			html += "&nbsp;";
-		source = source.mid(m.capturedEnd());
-	}
-	bool rich = escaped || circle || indentation > 0 || firstIndent, collecting = false, alt = false;
-	int count = 0, strong = 0, emphasis = 0;
-	auto photo = [&](const QString &value) -> QString
-	{
-		QString filename = editing::localImagePath(base, value);
-		QImage img;
-		if (!filename.isEmpty())
-		{
-			QImageReader reader(filename);
-			auto size = reader.size();
-			if (!size.isValid() || qint64(size.width()) * size.height() > 12000000)
-				return {};
-			if (size.width() > width || size.height() > 480)
-				size.scale(width, 480, Qt::KeepAspectRatio);
-			reader.setScaledSize(size);
-			img = reader.read();
-		}
-		else
-		{
-			QUrl url(value.trimmed());
-			const auto scheme = url.scheme().toLower();
-			if (!url.isValid() || (scheme != "http" && scheme != "https"))
-				return {};
-			if (!remoteImages.contains(value))
-			{
-				requestRemoteImage(value);
-				return {};
-			}
-			img = remoteImages.value(value);
-			if (img.width() > width || img.height() > 480)
-				img = img.scaled(width, 480, Qt::KeepAspectRatio);
-		}
-		if (img.isNull())
+		QUrlQuery query(url);
+		auto id = query.queryItemValue("bvid");
+		if (!QRegularExpression("^BV[a-zA-Z0-9]+$").match(id).hasMatch())
 			return {};
-		auto id = "photo:" + QString::number(++count);
-		doc.addResource(QTextDocument::ImageResource, QUrl(id), img);
-		return "<img src='" + id + "'>";
-	};
+		target = "https://www.bilibili.com/video/" + id + "/";
+		auto page = query.queryItemValue("p").toInt();
+		if (page > 1)
+			target += "?p=" + QString::number(page);
+		title = "Bilibili · " + id;
+		if (poster.isEmpty())
+			poster = query.queryItemValue("poster", QUrl::FullyDecoded);
+		if (poster.isEmpty())
+			poster = query.queryItemValue("cover", QUrl::FullyDecoded);
+		if (poster.startsWith("//"))
+			poster.prepend("https:");
+	}
+	else if ((url.host() == "www.youtube.com" || url.host() == "www.youtube-nocookie.com") &&
+			 url.path().startsWith("/embed/"))
+	{
+		auto id = url.path().section('/', 2, 2);
+		if (!QRegularExpression("^[a-zA-Z0-9_-]+$").match(id).hasMatch())
+			return {};
+		target = "https://www.youtube.com/watch?v=" + id;
+		if (poster.isEmpty())
+			poster = "https://img.youtube.com/vi/" + id + "/0.jpg";
+		title = "YouTube · " + id;
+	}
+	return {target, poster, title};
+}
+void Editor::normalizeVideo(QString &source)
+{
+	if (source.trimmed().startsWith('<'))
+	{
+		auto video = videoPreview(source);
+		if (!video.target.isEmpty())
+		{
+			auto label = "▶ " + video.title;
+			if (!video.poster.isEmpty() && !video.poster.contains(QRegularExpression("[<>\\r\\n]")))
+				label = "![" + label + "](<" + video.poster + ">)";
+			source = "[" + label + "](<" + QString::fromLatin1(QUrl(video.target).toEncoded()) + ">)";
+		}
+	}
+}
+
+QString Editor::referenceSuffix(const QString &source) const
+{
 	QString refs;
 	if (!definitions.isEmpty() && source.contains('['))
 	{
@@ -1138,370 +705,7 @@ Editor::Preview Editor::paragraph(QString source, int width, int number, int dig
 			}
 		}
 	}
-	const auto utf8 = (source + refs).toStdString();
-
-	bool missingImage = false;
-	int mathOffset = -1, linkDepth = 0;
-	bool indentable = true;
-	for (auto &e : cam::parse(utf8, true))
-	{
-		QString value = QString::fromStdString(e.value);
-		if (e.kind == E::blockStart)
-		{
-			if (e.type == MD_BLOCK_QUOTE || e.type == MD_BLOCK_UL || e.type == MD_BLOCK_OL || e.type == MD_BLOCK_LI ||
-				e.type == MD_BLOCK_HR || e.type == MD_BLOCK_H || e.type == MD_BLOCK_CODE || e.type == MD_BLOCK_HTML ||
-				e.type == MD_BLOCK_TABLE || e.type == MD_BLOCK_TR || e.type == MD_BLOCK_TH || e.type == MD_BLOCK_TD)
-				indentable = false;
-			if (e.type == MD_BLOCK_TABLE)
-			{
-				rich = true;
-				html += "<table width='100%' cellspacing='0' cellpadding='5' border='1' style='border-color:#383838'>";
-			}
-			else if (e.type == MD_BLOCK_TR)
-				html += "<tr>";
-			else if (e.type == MD_BLOCK_TH)
-				html += "<th align='" + value + "' style='" + css(Header) + "'>";
-			else if (e.type == MD_BLOCK_TD)
-				html += "<td align='" + value + "' style='" + css(Cell) + "'>";
-			else if (e.type == MD_BLOCK_H)
-			{
-				html += "<span style='" + css(H1 + int(e.level) - 1) + "font-size:" +
-						QString::number(appearance::pointSize(styles, H1 + int(e.level) - 1) * zoom / 100.) + "pt;'>";
-				rich = true;
-			}
-			else if (e.type == MD_BLOCK_QUOTE)
-			{
-				html += span(Quote);
-				rich = true;
-			}
-			else if (e.type == MD_BLOCK_LI)
-			{
-				html += span(List);
-				static const QRegularExpression marker(R"(^\s*(\d+[.)]))");
-				auto m = marker.match(source);
-				// Draw task markers locally. Unicode ballot-box glyphs cause an expensive
-				// font fallback on Windows and may be missing entirely.
-				auto match = task.match(source);
-				if (match.hasMatch())
-				{
-					QImage box(32, 32, QImage::Format_ARGB32_Premultiplied);
-					box.fill(Qt::transparent);
-					bool checked = match.captured(1) != " ";
-					QPainter pen(&box);
-					pen.setRenderHint(QPainter::Antialiasing);
-					auto accent = QColor(window()->property("accent").toString());
-					if (!accent.isValid())
-						accent = theme::rose;
-					pen.setPen(QPen(accent, 2.5));
-					if (checked)
-						pen.setBrush(accent);
-					pen.drawRoundedRect(QRectF(2, 2, 28, 28), 5, 5);
-					if (checked)
-					{
-						pen.setPen(
-							QPen(accent.lightness() > 140 ? Qt::black : Qt::white, 3, Qt::SolidLine, Qt::RoundCap));
-						pen.drawLine(8, 16, 14, 22);
-						pen.drawLine(14, 22, 24, 10);
-					}
-					pen.end();
-					doc.addResource(QTextDocument::ImageResource, QUrl("task:box"), box);
-					html += "<img src='task:box' width='15' height='15' style='vertical-align:middle'>&nbsp; ";
-				}
-				else
-					html += "<span style='color:#4994c4'>" +
-							(m.hasMatch()
-								 ? (number >= 0 ? QString::number(number) + m.captured(1).right(1) : m.captured(1)) +
-									   "&#160;"
-								 : QString("•&#160;")) +
-							"</span>";
-				rich = true;
-			}
-			else if (e.type == MD_BLOCK_HR)
-			{
-				html += "<hr>";
-				rich = true;
-			}
-		}
-		else if (e.kind == E::blockEnd)
-		{
-			if (e.type == MD_BLOCK_TABLE)
-				html += "</table>";
-			if (e.type == MD_BLOCK_TR)
-				html += "</tr>";
-			if (e.type == MD_BLOCK_TH)
-				html += "</th>";
-			if (e.type == MD_BLOCK_TD)
-				html += "</td>";
-			if (e.type == MD_BLOCK_H || e.type == MD_BLOCK_LI)
-				html += "</span>";
-			if (e.type == MD_BLOCK_QUOTE)
-				html += "</span>";
-		}
-		else if (e.kind == E::content)
-		{
-			if (alt)
-			{
-				if (missingImage)
-					html += value.toHtmlEscaped();
-				continue;
-			}
-			if (collecting)
-			{
-				if (math.isEmpty() && e.offset != std::string::npos)
-					mathOffset = QString::fromUtf8(utf8.data(), e.offset).size();
-				math += value;
-			}
-			else if (e.type == MD_TEXT_HTML)
-			{
-				html += mdhtml::fragment(value, photo);
-				rich = true;
-			}
-			else if (e.type == MD_TEXT_ENTITY)
-			{
-				html += mdhtml::text(value);
-				rich = true;
-			}
-			else
-				html += (linkDepth > 0 ? linkLabel(value) : value).toHtmlEscaped();
-		}
-		else
-		{
-			bool open = e.kind == E::spanStart;
-			rich = true;
-			switch (e.type)
-			{
-			case MD_SPAN_STRONG:
-				strong += open ? 1 : -1;
-				html += open ? span(emphasis ? Both : Strong) : "</span>";
-				break;
-			case MD_SPAN_EM:
-				emphasis += open ? 1 : -1;
-				html += open ? span(strong ? Both : Emphasis) : "</span>";
-				break;
-			case MD_SPAN_DEL:
-				html += open ? "<s>" + span(Strike) : "</span></s>";
-				break;
-			case MD_SPAN_CODE:
-				html +=
-					open ? "<a href='camellia:inline' style='text-decoration:none;'>" + span(Inline) : "</span></a>";
-				break;
-			case MD_SPAN_A:
-				linkDepth += open ? 1 : -1;
-				html += open ? QString("<a href=\"%1\" title=\"%2\"><u>")
-									   .arg(value.toHtmlEscaped(), QString::fromStdString(e.title).toHtmlEscaped()) +
-								   span(Link)
-							 : "</span></u></a>";
-				break;
-			case MD_SPAN_IMG:
-			{
-				alt = open;
-				if (!open)
-					break;
-				auto image = photo(value);
-				if (image.isEmpty())
-				{
-					if (!list && !linkDepth && e.title.empty())
-						return {};
-					html += "▧ ";
-					missingImage = true;
-				}
-				else
-				{
-					missingImage = false;
-					image.replace("<img ", "<img title=\"" + QString::fromStdString(e.title).toHtmlEscaped() + "\" ");
-					html += linkDepth ? image : "<a href='" + value.toHtmlEscaped() + "'>" + image + "</a>";
-				}
-				break;
-			}
-			case MD_SPAN_LATEXMATH:
-			case MD_SPAN_LATEXMATH_DISPLAY:
-				collecting = open;
-				if (open)
-				{
-					math.clear();
-					break;
-				}
-				if (auto image = fetch("M" + math); !image.isNull())
-				{
-					// Qt AlignMiddle puts the image centre half an x-height
-					// above the text baseline. Balance the transparent margins
-					// using the TeX box baseline, including superscripts/depth.
-					bool valid = false;
-					auto baseline = image.text("tex-baseline").toDouble(&valid);
-					auto scale = image.devicePixelRatio();
-					auto xHeight = QFontMetricsF(font(), viewport()).xHeight();
-					int pad = valid ? qRound(2 * baseline - image.height() - xHeight * scale) : 0;
-					if (pad && qAbs(pad) < image.height())
-					{
-						QImage aligned(image.width(), image.height() + qAbs(pad), QImage::Format_ARGB32_Premultiplied);
-						aligned.fill(Qt::transparent);
-						aligned.setDevicePixelRatio(scale);
-						QPainter paint(&aligned);
-						paint.drawImage(QPointF(0, qMax(0, -pad) / scale), image);
-						paint.end();
-						image = aligned;
-					}
-					auto id = "math:" + QString::number(mathOffset) + ":" + QString::number(++count);
-					doc.addResource(QTextDocument::ImageResource, QUrl(id), image);
-					auto size = image.deviceIndependentSize().toSize();
-					if (size.width() > width)
-						size.scale(width, 2000, Qt::KeepAspectRatio);
-					html += QString("<img src='%1' width='%2' height='%3' style='vertical-align:middle'>")
-								.arg(id)
-								.arg(size.width())
-								.arg(size.height());
-				}
-				else
-					return {};
-				break;
-			default:
-				return {};
-			}
-		}
-	}
-	if (circle)
-		html += "</span>";
-	if (html.contains("<caption>"))
-	{
-		static const QRegularExpression caption(R"((<table\b[^>]*>)\s*<caption>(.*?)</caption>)",
-												QRegularExpression::DotMatchesEverythingOption);
-		html.replace(caption, "<p><b>\\2</b></p>\\1");
-	}
-	if (!rich || html.isEmpty())
-		return {};
-	if (count && !padding.isEmpty() && source.startsWith("![") && source.trimmed().endsWith(')'))
-		html.remove(0, padding.size());
-	auto bodyStyle = css(Body);
-
-	doc.setHtml(theme::style("<body style='" + bodyStyle + "'>" + html + "</body>", light, true));
-	if (auto table = richTable(&doc))
-	{
-		auto fmt = table->format();
-		fmt.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
-		fmt.setBorderCollapse(true);
-		fmt.setBorderBrush(QColor("#808080"));
-		table->setFormat(fmt);
-	}
-	if ((list || quoteDepth) && !html.contains("<table"))
-	{
-		QTextBlockFormat fmt;
-		qreal offset = qMin(80, indentation) * QFontMetricsF(font(), viewport()).horizontalAdvance(' ');
-		if (quoteDepth)
-			offset += quoteDepth * qMax(8, fontMetrics().horizontalAdvance(QChar(0x2002)));
-		if (number >= 0 && digits > 0)
-		{
-			auto fragment = doc.begin().begin().fragment();
-			QFontMetricsF fm(fragment.charFormat().font().resolve(doc.defaultFont()), viewport());
-			offset += qMax(0., digits * fm.horizontalAdvance("0") - fm.horizontalAdvance(QString::number(number)));
-		}
-		qreal left = qMin(offset, qMax(0, width - 24) * 1.), markerWidth = 0;
-		if (list)
-		{
-			// Keep the body (including wrapped continuation lines) at the same
-			// text column: the first line starts after the marker, the rest at
-			// the column the first line's text begins.
-			doc.setTextWidth(width);
-			auto block = doc.begin();
-			auto layout = block.layout();
-			doc.size();
-			if (layout && layout->lineCount() > 0)
-			{
-				auto text = block.text();
-				int k = 0;
-				while (k < text.size() && !text[k].isSpace())
-					++k;
-				while (k < text.size() && text[k].isSpace())
-					++k;
-				if (k > 0 && k < text.size())
-					markerWidth = layout->lineAt(0).cursorToX(k) - layout->lineAt(0).cursorToX(0);
-			}
-		}
-		if (markerWidth > 0)
-		{
-			fmt.setLeftMargin(left + markerWidth);
-			fmt.setTextIndent(-markerWidth);
-		}
-		else
-		{
-			fmt.setLeftMargin(left);
-		}
-		QTextCursor margins(&doc);
-		margins.select(QTextCursor::Document);
-		margins.mergeBlockFormat(fmt);
-	}
-	if (firstIndent && indentable && !list && !circle && quoteDepth == 0 && !html.contains("<table"))
-	{
-		const qreal em = QFontMetricsF(font(), viewport()).horizontalAdvance(QChar(0x4e00));
-		QTextBlockFormat fmt;
-		fmt.setTextIndent(em * 2);
-		QTextCursor c(&doc);
-		c.select(QTextCursor::Document);
-		c.mergeBlockFormat(fmt);
-	}
-	// Only center standalone photos. Inline icons stay on the text baseline.
-	if (count && !html.contains("<table"))
-	{
-		for (auto b = doc.begin(); b.isValid(); b = b.next())
-		{
-			auto text = b.text();
-			if (!text.contains(QChar::ObjectReplacementCharacter))
-				continue;
-			text.remove(QChar(QChar::ObjectReplacementCharacter));
-			if (!text.trimmed().isEmpty())
-				continue;
-			QTextBlockFormat fmt;
-			fmt.setTextIndent(0);
-			fmt.setAlignment(Qt::AlignHCenter);
-			QTextCursor(b).mergeBlockFormat(fmt);
-		}
-	}
-	if (source.contains('#'))
-	{
-		auto matches = rgbLiteral.globalMatch(doc.toRawText());
-		QList<QRegularExpressionMatch> marks;
-		while (matches.hasNext())
-			marks.append(matches.next());
-		int edge = qMax(10, qRound(fontMetrics().height() * .76));
-		while (!marks.isEmpty())
-		{
-			auto m = marks.takeLast();
-			QImage chip((edge + 3) * 2, edge * 2, QImage::Format_ARGB32_Premultiplied);
-			chip.fill(Qt::transparent);
-			chip.setDevicePixelRatio(2);
-			{
-				QPainter painter(&chip);
-				paintColorChip(painter, {}, edge, cssColor(m.captured()));
-			}
-			auto id = "chip:" + m.captured().mid(1);
-			doc.addResource(QTextDocument::ImageResource, QUrl(id), chip);
-			QTextImageFormat fmt;
-			fmt.setName(id);
-			fmt.setWidth(edge + 3);
-			fmt.setHeight(edge);
-			fmt.setVerticalAlignment(QTextCharFormat::AlignMiddle);
-			QTextCursor cursor(&doc);
-			cursor.setPosition(m.capturedStart());
-			cursor.insertImage(fmt);
-		}
-	}
-	// Match PaperLayout's fixed extra gap. A large inline glyph must
-	// not multiply spacing on every wrapped line of the paragraph.
-	if (!count && !html.contains("<table>"))
-	{
-		QTextBlockFormat spacing;
-		spacing.setLineHeight(QFontMetricsF(font(), viewport()).height() * (lineSpacing * 1.5 - 1),
-							  QTextBlockFormat::LineDistanceHeight);
-		spacing.setTopMargin(0);
-		spacing.setBottomMargin(0);
-		QTextCursor all(&doc);
-		all.select(QTextCursor::Document);
-		all.mergeBlockFormat(spacing);
-	}
-	doc.setTextWidth(width);
-	int h = qCeil(doc.size().height());
-	if (h < 1 || h > 1800)
-		return {};
-	return {{}, 0, 0, std::move(layoutDoc)};
+return refs;
 }
 
 void Editor::updateTabStops()
@@ -1523,6 +727,10 @@ void Editor::positionButtons(const QHash<int, int> &fences)
 		if (rect.top() < 0 || rect.top() >= viewport()->height())
 			continue;
 		bool script = scripts.contains(line);
+#ifdef CAM_HARMONY_UI
+		if (script && !qApp->property("camDesktop").toBool())
+			continue;
+#endif
 		int buttonWidth = script ? 98 : 64;
 		int x = viewport()->width() - int(document()->documentMargin()) - buttonWidth;
 		if (!script && b.layout()->lineCount() && b.layout()->lineAt(0).naturalTextRect().right() >= x - 4)
@@ -1575,6 +783,7 @@ void Editor::positionButtons(const QHash<int, int> &fences)
 		button->setAccessibleName(button->text());
 		button->setGeometry(x, qRound(rect.top()), buttonWidth, qBound(18, fontMetrics().height(), 24));
 		button->show();
+#ifndef CAM_HARMONY_UI
 		auto lang =
 			b.text().mid(editing::fence.match(b.text()).capturedEnd()).simplified().section(' ', 0, 0).toLower();
 		static const QSet<QString> runnable = {"python", "py",		   "c#",  "cs",	  "csharp", "batch",
@@ -1607,6 +816,7 @@ void Editor::positionButtons(const QHash<int, int> &fences)
 			run->setGeometry(button->geometry().translated(-70, 0));
 			run->show();
 		}
+#endif
 	}
 	for (auto it = runButtons.begin(); it != runButtons.end();)
 	{
@@ -1640,19 +850,8 @@ static int headingLevel(const QString &s)
 }
 // The editable document never contains generated text or replacement characters.
 // Only the display geometry and the viewport paint pass see the previews.
-void Editor::project()
+void Editor::indexReferences()
 {
-	if (projecting)
-		return;
-	projecting = true;
-	const bool changed = dirtyProjection;
-	dirtyProjection = false;
-	refresh.stop();
-	jobs.clear();
-	previews.clear();
-	scripts.clear();
-	paper->indentWidth = firstIndent ? 2 * QFontMetricsF(font()).horizontalAdvance(QChar(0x4e00)) : 0;
-	activeMath();
 	definitions.clear();
 	static const QRegularExpression definition(R"(^ {0,3}\[([^\]]+)\]:\s*\S+)");
 	for (auto row = document()->begin(); row.isValid(); row = row.next())
@@ -1663,28 +862,10 @@ void Editor::project()
 		if (m.hasMatch())
 			definitions.tryEmplace(refKey(m.captured(1)), row);
 	}
-	if (highlight->sourceMode)
-	{
-		frames.clear();
-		if (boxMode)
-			showBox();
-		else
-			setExtraSelections({});
-		positionButtons({});
-		paper->extra.clear();
-		paper->requestUpdate();
-		updateScroll();
-		projecting = false;
-		viewport()->update();
-		return;
-	}
-	auto cursor = textCursor();
-	int a = document()->findBlock(cursor.selectionStart()).blockNumber();
-	int z = document()->findBlock(cursor.selectionEnd()).blockNumber();
-	int first = firstVisibleBlock().blockNumber();
-	const int width = qMax(48, viewport()->width() - 2 * int(document()->documentMargin()) - 4);
-	int limit = first + 2 * viewport()->height() / qMax(1, fontMetrics().height()) + 24;
-	QHash<int, int> extra, fences;
+}
+
+QHash<int, int> Editor::listWidths() const
+{
 	QHash<int, int> digits;
 	for (auto row = document()->begin(); row.isValid(); row = row.next())
 	{
@@ -1696,15 +877,13 @@ void Editor::project()
 		auto level = editing::indent(row.text());
 		digits[level] = qMax(digits.value(level), int(match.capturedLength(2)));
 	}
-	// Keep measured heights on both sides of the viewport while scrolling.
-	if (!changed)
-		for (auto it = paper->extra.cbegin(); it != paper->extra.cend(); ++it)
-			if (it.key() < first - 4 || it.key() > limit)
-				extra.insert(it.key(), it.value());
-	QList<QTextEdit::ExtraSelection> hidden;
-	frames.clear();
+	return digits;
+}
+
+void Editor::collectFoldedBlocks()
+{
 	// Collapsed heading sections keep their source blocks but give them no height.
-	QSet<int> folded;
+	foldedBlocks.clear();
 	for (auto b = document()->begin(); b.isValid(); b = b.next())
 	{
 		int lvl = headingLevel(b.text());
@@ -1715,278 +894,68 @@ void Editor::project()
 			int l2 = headingLevel(t.text());
 			if (l2 && l2 <= lvl)
 				break;
-			folded.insert(t.blockNumber());
+			foldedBlocks.insert(t.blockNumber());
 		}
 	}
-	foldedBlocks = folded;
-	static const QRegularExpression start(R"(^[ \t]*(?:>[ \t]*)*(\x60{3,}|~{3,})\s*(\S*).*$)");
-	for (auto b = document()->begin(); b.isValid() && b.blockNumber() <= limit; b = b.next())
-	{
-		int n = b.blockNumber();
-		auto s = b.text();
-		if (folded.contains(n))
-		{
-			extra[n] = -qRound(paper->baseHeight(b));
-			QTextEdit::ExtraSelection mask;
-			mask.cursor = QTextCursor(b);
-			mask.cursor.setPosition(b.position() + b.length() - 1, QTextCursor::KeepAnchor);
-			mask.format.setForeground(Qt::transparent);
-			hidden.append(mask);
-			continue;
-		}
-		// Only the first separator is paragraph spacing. Preserve further blank lines
-		// even outside the selection. Fence and math interiors are skipped below.
-		if (s.trimmed().isEmpty())
-		{
-			if (b.next().isValid())
-			{
-				const bool initial = b.previous().isValid() && !b.previous().text().trimmed().isEmpty();
-				if (!initial)
-					continue;
-				extra[n] = -qCeil(paper->baseHeight(b));
-			}
-			continue;
-		}
-		auto m = start.match(s);
-		QString displayBody;
-		auto displayEnd = s.trimmed().startsWith("\\[") ? texmarks::display(b, &displayBody) : QTextBlock();
-		Preview p;
-		int end = n;
-		static const QRegularExpression separator(R"(^(?=.*\|)\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$)");
-		static const QRegularExpression scriptOpen(R"(^\s*<script\s*>)", QRegularExpression::CaseInsensitiveOption);
-		auto script = scriptOpen.match(s);
-		auto htmlEnd = s.contains('<') ? mdhtml::blockEnd(b) : QTextBlock();
-		if (editing::indentedCode(b))
-		{
-			while (b.next().isValid() && editing::indentedCode(b.next()))
-				b = b.next();
-			end = b.blockNumber();
-			frames.append({n, end});
-			fences.insert(n, end + 1);
-			if ((a <= end && z >= n) || end < first - 4)
-				continue;
-			p.rich = std::make_shared<QTextDocument>();
-			p.rich->setDefaultFont(highlight->codeFont(font()));
-			p.rich->setDocumentMargin(0);
-			p.rich->setPlainText(codeText(n, end + 1));
-			QTextCursor codeCursor(p.rich.get());
-			codeCursor.select(QTextCursor::Document);
-			QTextCharFormat codeStyle;
-			codeStyle.setForeground(palette().text());
-			codeCursor.mergeCharFormat(codeStyle);
-			p.rich->setTextWidth(width);
-		}
-		else if (script.hasMatch())
-		{
-			auto tail = b;
-			auto js = s.mid(script.capturedEnd());
-			while (!js.contains("</script>", Qt::CaseInsensitive) && tail.next().isValid() && js.size() < 65536)
-			{
-				tail = tail.next();
-				js += "\n" + tail.text();
-			}
-			int stop = js.indexOf("</script>", 0, Qt::CaseInsensitive);
-			if (stop < 0 || js.size() > 65536)
-				continue;
-			b = tail;
-			end = b.blockNumber();
-			if (end < first - 4)
-				continue;
-			scripts[n] = js.left(stop);
-			fences.insert(n, end);
-			if (!scriptResults.contains(n) || cursor.hasSelection())
-				continue;
-			auto markup = scriptResults.value(n);
-			try
-			{
-				p = paragraph(markup, width);
-			}
-			catch (...)
-			{
-				continue;
-			}
-			if (!p.rich)
-				continue;
-		}
-		else if (htmlEnd.isValid() && htmlEnd != b)
-		{
-			QString block = s;
-			while (b != htmlEnd)
-			{
-				b = b.next();
-				block += "\n" + b.text();
-			}
-			end = b.blockNumber();
-			if (end < first - 4 || (a <= end && z >= n))
-				continue;
-			try
-			{
-				p = paragraph(block, width);
-			}
-			catch (...)
-			{
-				continue;
-			}
-			if (!p.rich)
-				continue;
-		}
-		else if (s.contains('|') && b.next().isValid() && separator.match(b.next().text()).hasMatch())
-		{
-			QString table = s;
-			while (b.next().isValid() && b.next().text().contains('|'))
-			{
-				b = b.next();
-				if (table.size() < 8192)
-					table += "\n" + b.text();
-			}
-			end = b.blockNumber();
-			if (end < first - 4 || table.size() >= 8192 || (cursor.hasSelection() && a <= end && z >= n))
-				continue;
-			try
-			{
-				p = paragraph(table, width);
-			}
-			catch (...)
-			{
-				continue;
-			}
-			if (!p.rich)
-				continue;
-		}
-		else if (displayEnd.isValid())
-		{
-			b = displayEnd;
-			end = b.blockNumber();
-			if (displayBody.isEmpty() || end < first - 4 || (a <= end && z >= n))
-				continue;
-			p.image = fetch("M" + displayBody);
-			if (p.image.isNull())
-				continue;
-		}
-		else if (m.hasMatch() || s.trimmed() == "$$")
-		{
-			bool diagram = m.hasMatch();
-			auto mark = diagram ? m.captured(1) : QString("$$");
-			QString body;
-			int depth = editing::depth(s);
-			auto tail = b.next();
-			for (; tail.isValid(); tail = tail.next())
-			{
-				auto line = editing::unquote(tail.text(), depth).trimmed();
-				if (line == mark || (diagram && line.size() > mark.size() && line == QString(line.size(), mark[0])))
-					break;
-				if (body.size() < 65536)
-					body += editing::unquote(tail.text(), depth) + "\n";
-			}
-			if (diagram)
-			{
-				const int stop = tail.isValid() ? tail.blockNumber() : document()->blockCount();
-				if (depth && !(a <= stop && z >= n))
-				{
-					for (auto row = b; row.isValid() && row.blockNumber() <= stop; row = row.next())
-					{
-						int length = row.text().size() - editing::unquote(row.text(), depth).size();
-						if (length <= 0)
-							continue;
-						QTextEdit::ExtraSelection mask;
-						mask.cursor = QTextCursor(row);
-						mask.cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, length);
-						mask.format.setForeground(Qt::transparent);
-						hidden.append(mask);
-					}
-				}
-				if (n >= first)
-					fences.insert(n, stop);
-				const int last = tail.isValid() ? stop : stop - 1;
-				if (last >= first)
-					frames.append({n, last});
-			}
-			if (!tail.isValid())
-				break;
-			b = tail;
-			end = b.blockNumber();
-			if ((diagram && m.captured(2) != "mermaid") || body.trimmed().isEmpty() || end < first - 4 ||
-				(a <= end && z >= n))
-				continue;
-			p.image = fetch((diagram ? "G" : "M") + body.trimmed());
-			if (p.image.isNull())
-				continue;
-		}
-		else
-		{
-			if (n < first - 4 || (n >= a && n <= z))
-				continue;
-			// Keep hard-break syntax in the source only, not in rich text.
-			if (b.next().isValid() && manualBreak(s))
-			{
-				if (s.endsWith('\\'))
-					s.chop(1);
-				else
-					while (s.endsWith(' '))
-						s.chop(1);
-			}
-			try
-			{
-				p = paragraph(s, width, sequenceNumber(b), digits.value(editing::indent(s)));
-			}
-			catch (...)
-			{
-				continue;
-			}
-			if (!p.rich)
-				continue;
-		}
-		if (!p.image.isNull() && p.image.deviceIndependentSize().width() > width)
-			p.image.setDevicePixelRatio(double(p.image.width()) / width);
-		p.first = n;
-		p.last = end;
+}
 
-		for (int i = n; i <= end; ++i)
-			extra.remove(i);
-		int height = qCeil(p.rich ? p.rich->size().height() : p.image.deviceIndependentSize().height());
-		int free = 0;
+void Editor::placePreview(Preview &p, const QTextBlock &b, const QString &s, int n, int width, QHash<int, int> &extra,
+						  QList<QTextEdit::ExtraSelection> &hidden)
+{
+	int end = b.blockNumber();
+	if (!p.image.isNull() && p.image.deviceIndependentSize().width() > width)
+		p.image.setDevicePixelRatio(double(p.image.width()) / width);
+	p.first = n;
+	p.last = end;
+
+	for (int i = n; i <= end; ++i)
+		extra.remove(i);
+	int height = qCeil(p.rich ? p.rich->size().height() : p.image.deviceIndependentSize().height());
+	int free = 0;
+	for (auto row = document()->findBlockByNumber(n); row.isValid() && row.blockNumber() <= end; row = row.next())
+	{
+		free += int(paper->baseHeight(row));
+		previews.insert(row.blockNumber(), p);
+	}
+	{
+		// Collapsed blocks can be shorter than the source glyphs. Suppress
+		// native text before painting the overlay, including its last row.
+		QTextEdit::ExtraSelection mask;
+		mask.cursor = QTextCursor(document()->findBlockByNumber(n));
+		mask.cursor.setPosition(b.position() + b.length() - 1, QTextCursor::KeepAnchor);
+		mask.format.setForeground(Qt::transparent);
+		mask.format.setFontUnderline(false);
+		mask.format.setFontStrikeOut(false);
+		mask.format.setBackground(Qt::transparent);
+		hidden.append(mask);
+	}
+	if (n == end && headingLevel(s))
+		height = free;
+	if (gridStart == n)
+		height += 34;
+	bool simpleList = n == end && !s.contains("![") &&
+					  (editing::ordered.match(s).hasMatch() || editing::bullet.match(s).hasMatch() ||
+					   appearance::circled.match(s).hasMatch());
+	if (simpleList && qAbs(height - free) < fontMetrics().height() / 2)
+		height = free;
+	if (height > free)
+		extra[end] = height - free + 2;
+	else if (height + 6 < free)
+	{
+		// A long HTML table can have many more source lines than
+		// visible rows. Retain the text blocks for source navigation.
+		int remaining = height + 6;
 		for (auto row = document()->findBlockByNumber(n); row.isValid() && row.blockNumber() <= end; row = row.next())
 		{
-			free += int(paper->baseHeight(row));
-			previews.insert(row.blockNumber(), p);
-		}
-		{
-			// Collapsed blocks can be shorter than the source glyphs. Suppress
-			// native text before painting the overlay, including its last row.
-			QTextEdit::ExtraSelection mask;
-			mask.cursor = QTextCursor(document()->findBlockByNumber(n));
-			mask.cursor.setPosition(b.position() + b.length() - 1, QTextCursor::KeepAnchor);
-			mask.format.setForeground(Qt::transparent);
-			mask.format.setFontUnderline(false);
-			mask.format.setFontStrikeOut(false);
-			mask.format.setBackground(Qt::transparent);
-			hidden.append(mask);
-		}
-		if (n == end && headingLevel(s))
-			height = free;
-		if (gridStart == n)
-			height += 34;
-		bool simpleList = n == end && !s.contains("![") &&
-						  (editing::ordered.match(s).hasMatch() || editing::bullet.match(s).hasMatch() ||
-						   appearance::circled.match(s).hasMatch());
-		if (simpleList && qAbs(height - free) < fontMetrics().height() / 2)
-			height = free;
-		if (height > free)
-			extra[end] = height - free + 2;
-		else if (height + 6 < free)
-		{
-			// A long HTML table can have many more source lines than
-			// visible rows. Retain the text blocks for source navigation.
-			int remaining = height + 6;
-			for (auto row = document()->findBlockByNumber(n); row.isValid() && row.blockNumber() <= end;
-				 row = row.next())
-			{
-				int h = remaining / (end - row.blockNumber() + 1);
-				remaining -= h;
-				extra[row.blockNumber()] = h - qRound(paper->baseHeight(row));
-			}
+			int h = remaining / (end - row.blockNumber() + 1);
+			remaining -= h;
+			extra[row.blockNumber()] = h - qRound(paper->baseHeight(row));
 		}
 	}
+}
+
+void Editor::reserveFrameSpace(int first, QHash<int, int> &extra)
+{
 	// Frame editable Mermaid source, but leave a rendered diagram unboxed.
 	frames.removeIf(
 		[this](const CodeFrame &f)
@@ -2003,14 +972,282 @@ void Editor::project()
 		if (after.isValid())
 			extra[frame.last] += 8;
 	}
-	if (!cam::equalEntries(extra, paper->extra))
+}
+
+// Per-pass state never outlives project(). Advancing b consumes the source
+// rows of one preview, even when an active selection suppresses its drawing.
+struct Editor::ProjectionPass
+{
+	Editor &editor;
+	QTextDocument *doc;
+	int first, width, limit, selectionFirst, selectionLast;
+	bool selecting;
+	QHash<int, int> extra, fences, digits;
+	QList<QTextEdit::ExtraSelection> hidden;
+
+	explicit ProjectionPass(Editor &owner, bool changed) : editor(owner), doc(owner.document())
 	{
-		paper->extra = extra;
+		const auto cursor = editor.textCursor();
+		selecting = cursor.hasSelection();
+		selectionFirst = doc->findBlock(cursor.selectionStart()).blockNumber();
+		selectionLast = doc->findBlock(cursor.selectionEnd()).blockNumber();
+#ifdef CAM_HARMONY_UI
+		if (editor.property("readingPane").toBool())
+			selectionFirst = selectionLast = -1;
+#endif
+		first = editor.firstVisibleBlock().blockNumber();
+		width = qMax(48, editor.viewport()->width() - 2 * int(doc->documentMargin()) - 4);
+		limit = first + 2 * editor.viewport()->height() / qMax(1, editor.fontMetrics().height()) + 24;
+		digits = editor.listWidths();
+		// Keep measured heights on both sides of the viewport while scrolling.
+		if (!changed)
+			for (auto it = editor.paper->extra.cbegin(); it != editor.paper->extra.cend(); ++it)
+				if (it.key() < first - 4 || it.key() > limit)
+					extra.insert(it.key(), it.value());
+	}
+
+	bool intersectsSelection(int start, int end) const
+	{
+		return selectionFirst <= end && selectionLast >= start;
+	}
+
+	void codeBlock(QTextBlock &b, int n, Preview &p)
+	{
+		while (b.next().isValid() && editing::indentedCode(b.next()))
+			b = b.next();
+		int end = b.blockNumber();
+		editor.frames.append({n, end});
+		fences.insert(n, end + 1);
+		if ((intersectsSelection(n, end)) || end < first - 4)
+			return;
+		p.rich = std::make_shared<QTextDocument>();
+		p.rich->setDefaultFont(editor.highlight->codeFont(editor.font()));
+		p.rich->setDocumentMargin(0);
+		p.rich->setPlainText(editor.codeText(n, end + 1));
+		QTextCursor codeCursor(p.rich.get());
+		codeCursor.select(QTextCursor::Document);
+		QTextCharFormat codeStyle;
+		codeStyle.setForeground(editor.palette().text());
+		codeCursor.mergeCharFormat(codeStyle);
+		p.rich->setTextWidth(width);
+	}
+	void scriptBlock(QTextBlock &b, int n, QString js, Preview &p)
+	{
+		auto tail = b;
+		while (!js.contains("</script>", Qt::CaseInsensitive) && tail.next().isValid() && js.size() < 65536)
+		{
+			tail = tail.next();
+			js += "\n" + tail.text();
+		}
+		int stop = js.indexOf("</script>", 0, Qt::CaseInsensitive);
+		if (stop < 0 || js.size() > 65536)
+			return;
+		b = tail;
+		int end = b.blockNumber();
+		if (end < first - 4)
+			return;
+		editor.scripts[n] = js.left(stop);
+		fences.insert(n, end);
+		if (!editor.scriptResults.contains(n) || selecting)
+			return;
+		auto markup = editor.scriptResults.value(n);
+		p = editor.paragraph(markup, width);
+	}
+	bool fencedBlock(QTextBlock &b, int n, const QString &s, const QRegularExpressionMatch &m, Preview &p)
+	{
+		bool diagram = m.hasMatch();
+		auto mark = diagram ? m.captured(1) : QString("$$");
+		QString body;
+		int depth = editing::depth(s);
+		auto tail = b.next();
+		for (; tail.isValid(); tail = tail.next())
+		{
+			auto line = editing::unquote(tail.text(), depth).trimmed();
+			if (line == mark || (diagram && line.size() > mark.size() && line == QString(line.size(), mark[0])))
+				break;
+			if (body.size() < 65536)
+				body += editing::unquote(tail.text(), depth) + "\n";
+		}
+		if (diagram)
+		{
+			const int stop = tail.isValid() ? tail.blockNumber() : doc->blockCount();
+			if (depth && !(intersectsSelection(n, stop)))
+			{
+				for (auto row = b; row.isValid() && row.blockNumber() <= stop; row = row.next())
+				{
+					int length = row.text().size() - editing::unquote(row.text(), depth).size();
+					if (length <= 0)
+						continue;
+					QTextEdit::ExtraSelection mask;
+					mask.cursor = QTextCursor(row);
+					mask.cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, length);
+					mask.format.setForeground(Qt::transparent);
+					hidden.append(mask);
+				}
+			}
+			if (n >= first)
+				fences.insert(n, stop);
+			const int last = tail.isValid() ? stop : stop - 1;
+			if (last >= first)
+				editor.frames.append({n, last});
+		}
+		if (!tail.isValid())
+			return false;
+		b = tail;
+		int end = b.blockNumber();
+		if ((diagram && m.captured(2) != "mermaid") || body.trimmed().isEmpty() || end < first - 4 ||
+			intersectsSelection(n, end))
+			return true;
+		p.image = editor.fetch((diagram ? "G" : "M") + body.trimmed());
+
+		return true;
+	}
+	void scan()
+	{
+		static const QRegularExpression start(R"(^[ \t]*(?:>[ \t]*)*(\x60{3,}|~{3,})\s*(\S*).*$)");
+		for (auto b = doc->begin(); b.isValid() && b.blockNumber() <= limit; b = b.next())
+		{
+			int n = b.blockNumber();
+			auto s = b.text();
+			if (editor.foldedBlocks.contains(n))
+			{
+				extra[n] = -qRound(editor.paper->baseHeight(b));
+				QTextEdit::ExtraSelection mask;
+				mask.cursor = QTextCursor(b);
+				mask.cursor.setPosition(b.position() + b.length() - 1, QTextCursor::KeepAnchor);
+				mask.format.setForeground(Qt::transparent);
+				hidden.append(mask);
+				continue;
+			}
+			// Only the first separator is paragraph spacing. Preserve further blank lines
+			// even outside the selection. Fence and math interiors are skipped below.
+			if (s.trimmed().isEmpty())
+			{
+				if (b.next().isValid())
+				{
+					const bool initial = b.previous().isValid() && !b.previous().text().trimmed().isEmpty();
+					if (!initial)
+						continue;
+					extra[n] = -qCeil(editor.paper->baseHeight(b));
+				}
+				continue;
+			}
+			auto m = start.match(s);
+			QString displayBody;
+			auto displayEnd = s.trimmed().startsWith("\\[") ? texmarks::display(b, &displayBody) : QTextBlock();
+			Preview p;
+			int end = n;
+			static const QRegularExpression separator(R"(^(?=.*\|)\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$)");
+			static const QRegularExpression scriptOpen(R"(^\s*<script\s*>)", QRegularExpression::CaseInsensitiveOption);
+			auto script = scriptOpen.match(s);
+			auto htmlEnd = s.contains('<') ? mdhtml::blockEnd(b) : QTextBlock();
+			if (editing::indentedCode(b))
+				codeBlock(b, n, p);
+			else if (script.hasMatch())
+				scriptBlock(b, n, s.mid(script.capturedEnd()), p);
+			else if (htmlEnd.isValid() && htmlEnd != b)
+			{
+				QString block = s;
+				while (b != htmlEnd)
+				{
+					b = b.next();
+					block += "\n" + b.text();
+				}
+				end = b.blockNumber();
+				if (end < first - 4 || (intersectsSelection(n, end)))
+					continue;
+				p = editor.paragraph(block, width);
+			}
+			else if (s.contains('|') && b.next().isValid() && separator.match(b.next().text()).hasMatch())
+			{
+				QString table = s;
+				while (b.next().isValid() && b.next().text().contains('|'))
+				{
+					b = b.next();
+					if (table.size() < 8192)
+						table += "\n" + b.text();
+				}
+				end = b.blockNumber();
+				if (end < first - 4 || table.size() >= 8192 || (selecting && intersectsSelection(n, end)))
+					continue;
+				p = editor.paragraph(table, width);
+			}
+			else if (displayEnd.isValid())
+			{
+				b = displayEnd;
+				end = b.blockNumber();
+				if (displayBody.isEmpty() || end < first - 4 || (intersectsSelection(n, end)))
+					continue;
+				p.image = editor.fetch("M" + displayBody);
+			}
+			else if (m.hasMatch() || s.trimmed() == "$$")
+			{
+				if (!fencedBlock(b, n, s, m, p))
+					break;
+			}
+			else
+			{
+				if (n < first - 4 || (intersectsSelection(n, n)))
+					continue;
+				// Keep hard-break syntax in the source only, not in rich text.
+				if (b.next().isValid() && manualBreak(s))
+				{
+					if (s.endsWith('\\'))
+						s.chop(1);
+					else
+						while (s.endsWith(' '))
+							s.chop(1);
+				}
+				p = editor.paragraph(s, width, sequenceNumber(b), digits.value(editing::indent(s)));
+			}
+			if (p.rich || !p.image.isNull())
+				editor.placePreview(p, b, s, n, width, extra, hidden);
+		}
+	}
+};
+
+void Editor::project()
+{
+	if (projecting)
+		return;
+	projecting = true;
+	const bool changed = dirtyProjection;
+	dirtyProjection = false;
+	refresh.stop();
+	jobs.clear();
+	previews.clear();
+	scripts.clear();
+	paper->indentWidth = firstIndent ? 2 * QFontMetricsF(font()).horizontalAdvance(QChar(0x4e00)) : 0;
+	activeMath();
+	indexReferences();
+	if (highlight->sourceMode)
+	{
+		frames.clear();
+		if (boxMode)
+			showBox();
+		else
+			setExtraSelections({});
+		positionButtons({});
+		paper->extra.clear();
+		paper->requestUpdate();
+		updateScroll();
+		projecting = false;
+		viewport()->update();
+		return;
+	}
+	frames.clear();
+	collectFoldedBlocks();
+	ProjectionPass pass(*this, changed);
+	pass.scan();
+	reserveFrameSpace(pass.first, pass.extra);
+	if (!cam::equalEntries(pass.extra, paper->extra))
+	{
+		paper->extra = std::move(pass.extra);
 		paper->requestUpdate();
 	}
 	updateScroll();
-	setExtraSelections(hidden);
-	positionButtons(fences);
+	setExtraSelections(pass.hidden);
+	positionButtons(pass.fences);
 	positionCell();
 	projecting = false;
 	viewport()->update();
@@ -2131,12 +1368,12 @@ void Editor::drawBreak(QPainter &painter, const QTextBlock &b, QPointF origin)
 		painter.setPen(QPen(painter.pen().color(), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		if (paragraph || text.endsWith("  "))
 		{
-			painter.drawPolyline(QPolygonF{{13, -5}, {13, 2}, {2, 2}, {5, -1}});
+			drawing::polyline(painter, {{13, -5}, {13, 2}, {2, 2}, {5, -1}});
 			painter.drawLine(2, 2, 5, 5);
 		}
 		else
 		{
-			painter.drawPolyline(QPolygonF{{6, -6}, {6, 6}, {2, 2}});
+			drawing::polyline(painter, {{6, -6}, {6, 6}, {2, 2}});
 			painter.drawLine(6, 6, 10, 2);
 		}
 	}
@@ -2427,6 +1664,44 @@ void Editor::selectVisualLine(int y)
 	c.setPosition(b.position() + end, QTextCursor::KeepAnchor);
 	setTextCursor(c);
 }
+void Editor::openLink(const QString &href)
+{
+	if (href.startsWith('#'))
+	{
+		auto key = QUrl::fromPercentEncoding(href.mid(1).toUtf8()).trimmed().toCaseFolded();
+		for (auto b = document()->begin(); b.isValid(); b = b.next())
+		{
+			int level = headingLevel(b.text());
+			if (!level || b.userState() > 0)
+				continue;
+			auto title = b.text().mid(level).trimmed().remove(QRegularExpression(R"(\s+#+$)")).toCaseFolded();
+			if (title == key || title.simplified().replace(' ', '-') == key)
+			{
+				jumpTo(b);
+				break;
+			}
+		}
+		return;
+	}
+	if (!href.isEmpty())
+	{
+		QUrl url(href);
+		if (url.scheme().isEmpty())
+		{
+			auto local = QDir(base).absoluteFilePath(QUrl::fromPercentEncoding(href.section('#', 0, 0).toUtf8()));
+			url = QFileInfo::exists(local) ? QUrl::fromLocalFile(local) : QUrl("https://" + href);
+		}
+		if (url.isLocalFile() &&
+			QStringList{"md", "markdown", "mdx", "mkd", "mdown"}.contains(
+				QFileInfo(url.toLocalFile()).suffix().toLower()) &&
+			openMarkdown)
+			openMarkdown(url.toLocalFile());
+		else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto" ||
+				 (url.isLocalFile() && QImageReader::imageFormat(url.toLocalFile()).size()))
+			QDesktopServices::openUrl(url);
+		return;
+	}
+}
 void Editor::mousePressEvent(QMouseEvent *event)
 {
 	if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::AltModifier))
@@ -2459,42 +1734,11 @@ void Editor::mousePressEvent(QMouseEvent *event)
 	}
 	if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier))
 	{
-		auto href = linkAt(event->pos());
-		if (href.startsWith('#'))
-		{
-			auto key = QUrl::fromPercentEncoding(href.mid(1).toUtf8()).trimmed().toCaseFolded();
-			for (auto b = document()->begin(); b.isValid(); b = b.next())
-			{
-				int level = headingLevel(b.text());
-				if (!level || b.userState() > 0)
-					continue;
-				auto title = b.text().mid(level).trimmed().remove(QRegularExpression(R"(\s+#+$)")).toCaseFolded();
-				if (title == key || title.simplified().replace(' ', '-') == key)
-				{
-					jumpTo(b);
-					break;
-				}
-			}
-			event->accept();
-			return;
-		}
+		const auto href = linkAt(event->pos());
 		if (!href.isEmpty())
 		{
-			QUrl url(href);
-			if (url.scheme().isEmpty())
-			{
-				auto local = QDir(base).absoluteFilePath(QUrl::fromPercentEncoding(href.section('#', 0, 0).toUtf8()));
-				url = QFileInfo::exists(local) ? QUrl::fromLocalFile(local) : QUrl("https://" + href);
-			}
-			if (url.isLocalFile() &&
-				QStringList{"md", "markdown", "mdx", "mkd", "mdown"}.contains(
-					QFileInfo(url.toLocalFile()).suffix().toLower()) &&
-				openMarkdown)
-				openMarkdown(url.toLocalFile());
-			else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto" ||
-					 (url.isLocalFile() && QImageReader::imageFormat(url.toLocalFile()).size()))
-				QDesktopServices::openUrl(url);
 			event->accept();
+			openLink(href);
 			return;
 		}
 	}
@@ -2571,7 +1815,7 @@ void Editor::mousePressEvent(QMouseEvent *event)
 			event->modifiers() == Qt::NoModifier)
 		{
 			auto block = hit.block();
-			auto marker = task.match(block.text());
+			auto marker = editing::task.match(block.text());
 			auto top = blockBoundingGeometry(block).translated(contentOffset()).top();
 			// A rendered equation and its TeX source rarely have the same
 			// width. Test the rich layout before the plain-text cursor lookup.
@@ -2633,21 +1877,18 @@ void Editor::previewScript(int line)
 		project();
 		return;
 	}
-	if (findChild<QProcess *>("scriptWorker"))
+	if (property("previewBusy").toBool() || findChild<QProcess *>("scriptWorker"))
 		return;
 	auto script = scripts.value(line);
 	if (script.isEmpty())
 		return;
-	auto process = new QProcess(this);
-	process->setObjectName("scriptWorker");
 	auto revision = document()->revision();
-	auto report = [this, line, revision, process](bool ok)
+	auto report = [this, line, revision](const QByteArray &result)
 	{
-		process->deleteLater();
+		setProperty("previewBusy", false);
 		if (document()->revision() != revision || !scripts.contains(line))
 			return;
-		auto result = process->readAllStandardOutput();
-		if (ok && !result.isEmpty() && result.size() <= 65536)
+		if (!result.isEmpty() && result.size() <= 65536)
 		{
 			// Sanitize once before parsing markup. No local resources from scripts.
 			auto safe = mdhtml::fragment(QString::fromUtf8(result),
@@ -2661,16 +1902,26 @@ void Editor::previewScript(int line)
 			scriptResults[line] = uiText("<p>预览失败，脚本超时、没有输出或使用了不支持的接口。</p>");
 		project();
 	};
+	setProperty("previewBusy", true);
+#ifdef CAM_OHOS
+	harmony::async(this, [input = script.toUtf8()] { return harmony::previewScript(input); }, report);
+#else
+	auto process = new QProcess(this);
+	process->setObjectName("scriptWorker");
 	connect(process, &QProcess::finished, this,
-			[report](int code, QProcess::ExitStatus status)
+			[report, process](int code, QProcess::ExitStatus status)
 			{
-				report(!code && status == QProcess::NormalExit);
+				process->deleteLater();
+				report(!code && status == QProcess::NormalExit ? process->readAllStandardOutput() : QByteArray{});
 			});
 	connect(process, &QProcess::errorOccurred, this,
-			[report](auto e)
+			[report, process](auto e)
 			{
 				if (e == QProcess::FailedToStart)
-					report(false);
+				{
+					process->deleteLater();
+					report({});
+				}
 			});
 	QTimer::singleShot(2500, process,
 					   [process]
@@ -2681,6 +1932,7 @@ void Editor::previewScript(int line)
 	process->start(QCoreApplication::applicationDirPath() + "/camelliaScript", QStringList{});
 	process->write(script.toUtf8());
 	process->closeWriteChannel();
+#endif
 }
 
 QString Editor::linkAt(QPoint pos) const

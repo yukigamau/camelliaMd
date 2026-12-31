@@ -17,6 +17,38 @@
 #include <windows.h>
 #undef TRANSPARENT
 #endif
+#ifdef CAM_HARMONY_UI
+#include "desktop.h"
+#include <QDirIterator>
+#include <QMutex>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+// MicroTeX reads XML and fonts via native file paths, not Qt resources.
+static QString texRoot()
+{
+	auto base = qApp->property("texCache").toString();
+	if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+	QDir root(base + "/microtex");
+	QDirIterator iter(":/tex", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+	while (iter.hasNext())
+	{
+		QFile input(iter.next());
+		auto path = root.filePath(input.fileName().mid(6));
+		if (!input.open(QIODevice::ReadOnly) || !root.mkpath(QFileInfo(path).absolutePath()))
+		{ qWarning() << "Cannot read formula resource" << path << input.errorString(); return {}; }
+		const auto bytes = input.readAll();
+		QFile existing(path);
+		if (existing.open(QIODevice::ReadOnly) && existing.readAll() == bytes)
+			continue;
+		existing.close();
+		QSaveFile copy(path);
+		if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit())
+		{ qWarning() << "Cannot cache formula resource" << path << copy.errorString(); return {}; }
+	}
+	return root.exists(".clatexmath-res_root") ? root.absolutePath() : QString();
+}
+#endif
 #include "latex.h"
 #include "platform/qt/graphic_qt.h"
 
@@ -61,9 +93,15 @@ static QImage formula(QString input, bool light = false, QIODevice *svg = nullpt
 	static bool ready = false;
 	if (!ready)
 	{
+#ifdef CAM_HARMONY_UI
+		auto root = texRoot();
+		if (root.isEmpty()) { qWarning("Missing formula resources"); return {}; }
+		tex::LaTeX::init(root.toStdString());
+#else
 		if (!QFile::exists("res/.clatexmath-res_root"))
 			return {};
 		tex::LaTeX::init("res");
+#endif
 		ready = true;
 	}
 	std::unique_ptr<tex::TeXRender> texRender(
@@ -157,6 +195,58 @@ static QImage flow(const QString &input, bool light = false)
 	p.end();
 	return out;
 }
+#ifdef CAM_HARMONY_UI
+QImage harmony::render(const QString &source, bool diagram, bool light, QByteArray *svg)
+try
+{
+	// MicroTeX keeps a shared parser, including across document windows.
+	static QMutex guard;
+	QMutexLocker lock(&guard);
+	auto input = source.trimmed();
+	if (input.isEmpty() || input.contains(QChar::Null) || input.toUtf8().size() > 65536)
+		return {};
+	if (diagram)
+	{
+		if (!svg) return flow(input, light);
+		*svg = flowSvg(input, light);
+		if (!QSvgRenderer(*svg).isValid()) svg->clear();
+		return {};
+	}
+	// Do not allow a document to define persistent macros in the shared parser.
+	static const QRegularExpression definitions(R"(\\(?:def|gdef|newcommand|renewcommand|newenvironment|renewenvironment|input|include|includegraphics)\b)");
+	if (definitions.match(input).hasMatch()) return {};
+	if (!svg) return formula(input, light);
+	QBuffer buffer(svg);
+	buffer.open(QIODevice::WriteOnly);
+	auto image = formula(input, light, &buffer);
+	if (image.isNull()) svg->clear();
+	return image;
+}
+catch (const std::exception &e)
+{
+	qWarning() << "Rendering failed:" << e.what();
+	if (svg) svg->clear();
+	return {};
+}
+catch (...)
+{
+	if (svg) svg->clear();
+	return {};
+}
+
+QByteArray harmony::renderBytes(const QString &source, bool diagram, bool light, bool svg)
+{
+	QByteArray data;
+	auto image = render(source, diagram, light, svg ? &data : nullptr);
+	if (!svg)
+	{
+		QBuffer buffer(&data);
+		buffer.open(QIODevice::WriteOnly);
+		if (!image.save(&buffer, "PNG")) return {};
+	}
+	return data;
+}
+#else
 int main(int argc, char **argv)
 try
 {
@@ -224,3 +314,5 @@ catch (...)
 {
 	return 5;
 }
+
+#endif

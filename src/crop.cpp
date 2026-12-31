@@ -58,8 +58,11 @@ public:
     void wheelEvent(QWheelEvent *e) override {zoom->setValue(zoom->value()+e->angleDelta().y()/12);}
 };
 }
-bool chooseCrop(QWidget *owner,const QString &file,QRectF &selection){
+bool chooseCrop(QWidget *owner,const QString &file,QRectF &selection, QSlider *scale){
     QDialog dialog(owner);
+    dialog.setProperty("accent", owner->window()->property("accent"));
+    scale->setParent(&dialog);
+    scale->setObjectName("cropZoom");
     dialog.setWindowTitle(uiText("裁剪背景"));
     auto layout=new QVBoxLayout(&dialog);
     auto canvas=new Crop;
@@ -75,7 +78,6 @@ bool chooseCrop(QWidget *owner,const QString &file,QRectF &selection){
     }
     canvas->setCursor(Qt::SizeAllCursor);
     canvas->setMinimumSize(300,180);
-    auto scale=new QSlider(Qt::Horizontal);
     canvas->zoom=scale;
     scale->setRange(100,800);
     auto full=QSizeF(owner->window()->size()).scaled(canvas->image.size(),Qt::KeepAspectRatio);

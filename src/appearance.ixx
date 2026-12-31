@@ -97,7 +97,7 @@ export {
 			{
 				auto &s = values[i];
 				int mode = fontSource(s, i);
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(CAM_HARMONY_UI)
 				if (!s.family.isEmpty() && !QFontDatabase::hasFamily(s.family))
 					s.family = ui;
 				if (!QFontDatabase::hasFamily(bodyFamily))
@@ -207,6 +207,7 @@ export {
 					s.points = v[5].toDouble();
 				result.insert(i, s);
 			}
+#ifndef CAM_HARMONY_UI
 			// New default body typeface: KaiTi (楷体). An explicit saved body style
 			// (including 同界面) still wins.
 			if (!result.contains(Body) && QFontDatabase::hasFamily("KaiTi"))
@@ -216,6 +217,7 @@ export {
 				s.fontSource = 0;
 				result.insert(Body, s);
 			}
+#endif
 			return result;
 		}
 		inline bool save(const QString &path, bool light, const Styles &styles)

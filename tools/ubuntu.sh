@@ -18,7 +18,7 @@ build)
     cmake --build "$build" --parallel "${JOBS:-4}"
     ;;
 test)
-    QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure -R '^(core\.|diagram\.|rendering\.|editor\.(features210|markdown029|code|breaks|navigation|projection)$)'
+    QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure -R '^(core\.|diagram\.|rendering\.|editor\.(drop030|features210|markdown029|code|breaks|navigation|projection)$)'
     ;;
 run)
     exec "$build/camelliaMd"

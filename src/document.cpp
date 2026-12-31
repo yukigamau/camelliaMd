@@ -75,6 +75,12 @@ namespace cam
 	static std::string recode(std::string_view data, const char *from, const char *to)
 	{
 		std::string out(4 * data.size() + 4, 0);
+#ifdef __OHOS__
+		// ARM64 OHOS uses little-endian 32-bit wchar_t. Avoid the glibc-specific codec alias.
+		static_assert(sizeof(wchar_t) == 4);
+		if (std::string_view(to) == "WCHAR_T") to = "UTF-32LE";
+		if (std::string_view(from) == "WCHAR_T") from = "UTF-32LE";
+#endif
 		auto cd = iconv_open(to, from);
 		if (cd == (iconv_t)-1)
 			throw std::runtime_error("Unsupported encoding");

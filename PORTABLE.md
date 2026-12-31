@@ -1,10 +1,16 @@
-# camelliaMd 0.2.10 · Windows x64
+# camelliaMd 0.3.18 · Windows x64
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
 安装版默认位于 `C:\Program Files\camelliaMd`，下文的 `data` 目录位于 `%LOCALAPPDATA%\camelliaMd`。便携版仍使用程序旁的 `data`。安装后可在 Windows「打开方式」中选择 camelliaMd，设为默认后使用其 Markdown 文件图标。在「已安装的应用」中卸载会保留个人数据。
+
+### 0.3.18 更新
+
+将本地 Markdown 或文本文件拖到开始页或编辑区即可打开。已有文档会保留在原窗口，同时拖入多个文档时分别打开。单独拖入图片仍会在编辑区插入图片。
+
+常规设置中的语言选择框改用平面样式，与重启提示留出间距。语言下拉菜单和背景裁剪滑块跟随强调色。
 
 ### 0.2.10 更新
 
@@ -164,6 +170,12 @@ MD4C、MicroTeX、Tree-sitter 和 mermaid-rs-renderer 的许可证见 licenses�
 - **Portable.** Extract the entire ZIP to a writable directory and run `camelliaMd.exe`. Keep the DLLs, plugins, helpers, `res` and `licenses` together. Settings and history live in `data` beside the executable. Reading local documents requires no network connection or separate installation of Qt, Rust or Node.js.
 - **Upgrade.** Close the app and back up `data`. Extract a new portable version into a fresh folder and copy `data` back. Older `camelliaMd.ini` and `camelliaMd.ini.history.json` files placed beside the executable are copied on first use without overwriting existing settings. Remove personal data before sharing a portable copy.
 - **Start writing.** Launch with a file path or drag a UTF-8 file onto the program icon. Ctrl+O opens Home, where you can start a blank document, open the Chinese tutorial, revisit recent files and favorites, or browse local files.
+
+### New in 0.3.18
+
+Drop local Markdown or text files onto Home or the editor to open them. Existing documents stay open, and each additional file opens in a separate window. Dropping an image alone into the editor still inserts it.
+
+The flat language picker has more space beside the restart hint. The language menu and background crop slider follow your accent color.
 
 ### New in 0.2.10
 

@@ -12,7 +12,7 @@ int main(int argc, char **argv)
 	QApplication app(argc, argv);
 	
 	app.setApplicationName("camelliaMd");
-	app.setApplicationVersion("0.2.10");
+	app.setApplicationVersion(CAM_VERSION);
 	QDir root(app.applicationDirPath());
     if(root.exists("installed.ini")) root=QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
     QSettings prefs(root.filePath("data/settings/camelliaMd.ini"),QSettings::IniFormat);

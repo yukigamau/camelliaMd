@@ -1,5 +1,8 @@
 module;
 #include "locale_ui.h"
+#ifdef CAM_HARMONY_UI
+#include "desktop.h"
+#endif
 #include <QtWidgets/QtWidgets>
 #include <QtNetwork/QtNetwork>
 #include <QtSvg/QSvgRenderer>
@@ -426,7 +429,7 @@ void Editor::insertFromMimeData(const QMimeData *data)
 void Editor::contextMenuEvent(QContextMenuEvent *event)
 {
 	auto menu = createStandardContextMenu(event->pos());
-	menu->setParent(this);
+	menu->setParent(this, menu->windowFlags());
 	for (auto action : menu->actions())
 	{
 		if (action->objectName() == "edit-undo" || action->objectName() == "edit-redo" ||
@@ -435,18 +438,23 @@ void Editor::contextMenuEvent(QContextMenuEvent *event)
 	}
 	if (!menu->actions().isEmpty() && menu->actions().first()->isSeparator())
 		menu->removeAction(menu->actions().first());
-	auto block = cursorForPosition(event->pos()).block();
+	const auto pos = event->reason() == QContextMenuEvent::Keyboard ? cursorRect().center() : event->pos();
+	auto block = cursorForPosition(pos).block();
 	auto it = previews.constFind(block.blockNumber());
 	if (it != previews.cend() && it->first != it->last && !it->rich)
 		block = document()->findBlockByNumber(it->first);
-	auto definition = referenceAt(cursorForPosition(event->pos()));
+	const auto href = linkAt(pos);
+	const auto definition = referenceAt(cursorForPosition(pos));
+	if (!href.isEmpty() || definition.isValid())
+		menu->addSeparator();
+	if (!href.isEmpty())
+		menu->addAction(uiText("打开链接"), this, [this, href] { openLink(href); })->setObjectName("openLink");
 	if (definition.isValid())
 		menu->addAction(uiText("跳转至链接位置\tF12"), this,
 						[this, definition]
 						{
 							jumpTo(definition);
-						});
-	auto href = linkAt(event->pos());
+						})->setObjectName("goToDefinition");
 	auto url = QUrl(href);
 	auto local =
 		url.isLocalFile() ? url.toLocalFile() : QDir(base).absoluteFilePath(QUrl::fromPercentEncoding(href.toUtf8()));
@@ -534,6 +542,9 @@ void Editor::exportAt(QTextBlock block)
 	}
 	else
 	{
+#ifdef CAM_HARMONY_UI
+		data = harmony::renderBytes(item.body, item.kind == "flow", light, svg);
+#else
 		QProcess render;
 		QStringList args{item.kind == "flow" ? "--flow" : "--math"};
 		if (light)
@@ -553,6 +564,7 @@ void Editor::exportAt(QTextBlock block)
 				render.waitForFinished();
 			}
 		}
+#endif
 	}
 	if (data.isEmpty() || (svg && !QSvgRenderer(data).isValid()) || (!svg && QImage::fromData(data, "PNG").isNull()))
 	{

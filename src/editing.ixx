@@ -6,6 +6,7 @@ export {
 	{
 		inline const QRegularExpression ordered(R"(^([ \t]*)(\d{1,9})([.)])([ \t]+|$))");
 		inline const QRegularExpression circled(R"(^([ \t]*)([①-⑳㉑-㉟㊱-㊿])([ \t]*))");
+		inline const QRegularExpression task(R"(^\s*(?:[-+*]|\d+[.)])\s+\[([ xX])\](?:\s|$))");
 		inline const QRegularExpression bullet(R"(^([ \t]*)[-+*][ \t]+)");
 		inline const QRegularExpression fence(R"(^[ \t]*(?:>[ \t]*)*(\x60{3,}|~{3,}))");
 		inline const QRegularExpression quote(R"(^[ \t]*(?:>[ \t]*)+)");

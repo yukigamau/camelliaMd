@@ -48,6 +48,56 @@ int main(int argc, char **argv)
 	QTest::qWaitForWindowActive(&w);
 	e->setFocus();
 	VERIFY(w.source().isEmpty());
+	if (app.arguments().contains("--drop030"))
+	{
+		const auto first = temp.filePath("文件 A.MD"), second = temp.filePath("B.txt");
+		for (const auto &name : {first, second})
+		{
+			QFile f(name);
+			VERIFY(f.open(QIODevice::WriteOnly));
+			VERIFY(f.write(name == first ? "first" : "second") > 0);
+		}
+		auto dropFiles = [](QWidget *widget, const QStringList &files)
+		{
+			QMimeData data;
+			QList<QUrl> urls;
+			for (const auto &file : files)
+				urls.append(QUrl::fromLocalFile(file));
+			data.setUrls(urls);
+			const auto pos = widget->rect().center();
+			const auto actions = Qt::CopyAction | Qt::MoveAction;
+			QDragEnterEvent enter(pos, actions, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(widget, &enter);
+			if (!enter.isAccepted())
+				return false;
+			QDragMoveEvent move(pos, actions, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(widget, &move);
+			QDropEvent drop(pos, actions, &data, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(widget, &drop);
+			return move.isAccepted() && drop.isAccepted() && drop.dropAction() == Qt::CopyAction;
+		};
+		w.findChild<QAction *>("settings")->trigger();
+		VERIFY(dropFiles(&w, {first}));
+		VERIFY(w.source() == "first" && e->isVisible());
+		e->moveCursor(QTextCursor::End);
+		e->insertPlainText(" draft");
+		VERIFY(dropFiles(e->viewport(), {first, second, second}));
+		VERIFY(w.source() == "first draft" && e->document()->isModified());
+		QList<Window *> opened;
+		for (auto widget : QApplication::topLevelWidgets())
+			if (auto win = dynamic_cast<Window *>(widget); win && win != &w)
+				opened.append(win);
+		VERIFY(opened.size() == 1 && opened.first()->source() == "second");
+		opened.first()->close();
+		VERIFY(QFile::exists(first) && QFile::exists(second));
+		const auto picture = temp.filePath("picture.png");
+		QImage image(16, 16, QImage::Format_RGB32);
+		image.fill(Qt::red);
+		VERIFY(image.save(picture));
+		VERIFY(dropFiles(e->viewport(), {picture}));
+		VERIFY(w.source().contains("picture.png") && w.source().contains("!["));
+		return 0;
+	}
 	if (app.arguments().contains("--features210"))
     {
         VERIFY(locale_ui::choose({},QLocale("fr_FR"))=="en");
@@ -103,13 +153,38 @@ end)");
         language->setCurrentIndex(language->findData("ja"));
         w.findChild<QListWidget *>("sections")->setCurrentRow(2);
         w.findChild<QLineEdit *>("wallpaper")->setText(picture);
-        QTimer::singleShot(50,[](){
+        w.findChild<QLineEdit *>("accent")->setText("#e56a60");
+        auto hasAccent = [](QWidget *widget) {
+            auto img = widget->grab().toImage();
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    if (img.pixelColor(x, y) == QColor("#e56a60"))
+                        return true;
+            return false;
+        };
+        auto nav = w.findChild<QListWidget *>("sections");
+        nav->setCurrentRow(1);
+        QTest::qWait(50);
+        VERIFY(language->isVisible() && hasAccent(language));
+        VERIFY(language->parentWidget()->grab().save("language030.png"));
+        language->showPopup();
+        QTest::qWait(50);
+        VERIFY(language->view()->isVisible() && hasAccent(language->view()->viewport()));
+        VERIFY(language->view()->grab().save("languagePopup030.png"));
+        language->hidePopup();
+        nav->setCurrentRow(2);
+        bool sliderAccent = false;
+        QTimer::singleShot(50,[&](){
             if(auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
-                if(auto slider=dialog->findChild<QSlider*>()) slider->setValue(200);
+                if(auto slider=dialog->findChild<QSlider*>("cropZoom")){
+                    slider->setValue(200);
+                    sliderAccent = hasAccent(slider);
+                }
                 dialog->accept();
             }
         });
         w.findChild<QPushButton *>("cropBackground")->click();
+        VERIFY(sliderAccent);
         w.findChild<QPushButton *>("back")->click();
         QSettings saved(ini,QSettings::IniFormat);
         VERIFY(saved.value("view/language").toString()=="ja");

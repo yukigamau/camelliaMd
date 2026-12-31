@@ -12,6 +12,9 @@ export {
 		bool enabled = true;
 		bool glass[4] = {true, true, false, false};
 		QImage image, plain, frost;
+#ifdef CAM_HARMONY_UI
+		QSize canvasSize;
+#endif
 		bool light = false;
 		void load(QSettings &settings, bool white)
 		{
@@ -31,14 +34,17 @@ export {
 				readImage();
 			else if (previousLight != light || previousBrightness != brightness)
 			{
-				plain = {};
-				frost = {};
+				invalidateCache();
 			}
 		}
-		void readImage()
+		void invalidateCache()
 		{
 			plain = {};
 			frost = {};
+		}
+		void readImage()
+		{
+			invalidateCache();
 			image = {};
 			if (!enabled || file.isEmpty())
 				return;
@@ -81,7 +87,17 @@ export {
 			auto size = target->window()->size();
 			if (size.isEmpty())
 				return;
+#ifdef CAM_HARMONY_UI
+			if (canvasSize.width() == size.width())
+				size = size.expandedTo(canvasSize);
+			// Cache at the backing store resolution, including fractional display scales.
+			const auto scale = target->devicePixelRatioF();
+			prepare(size * scale, region);
+			plain.setDevicePixelRatio(scale);
+			if (!frost.isNull()) frost.setDevicePixelRatio(scale);
+#else
 			prepare(size, region);
+#endif
 			painter.drawImage(-target->mapTo(target->window(), QPoint()), glass[region] ? frost : plain);
 		}
 		void prepare(QSize size, int region)

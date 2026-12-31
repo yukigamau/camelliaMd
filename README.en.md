@@ -9,13 +9,17 @@ A lightweight, offline Markdown editor built with C++23 and Qt Widgets. Edit the
 > **How the project started**  
 > ChatGPT (OpenAI) wrote most of the application code, UI, build scripts and tests. [yukigamau](https://github.com/yukigamau) initiated the project, defined its requirements and design direction, provided feedback and maintains the repository.
 
-**v0.2.10** · Windows x64 · Ubuntu 24.04 x64 (experimental) · [MIT](LICENSE)
+**v0.3.18 (development)** · Windows x64 · Ubuntu 24.04 x64 (experimental) · [HarmonyOS ARM64](HARMONY.md#english) (experimental) · [MIT](LICENSE)
 
 ## Downloads
 
 [Download v0.2.10](https://github.com/yukigamau/camelliaMd/releases/tag/v0.2.10) · [Release notes](RELEASE.md#english) · [Windows guide](PORTABLE.md#english) · [Ubuntu guide](UBUNTU.md#english)
 
 On Windows x64, choose the installer (`-setup.exe`) or portable build (`.zip`). On Ubuntu 24.04 x64, choose the experimental `.tar.gz`. Extract portable builds into a writable directory. Back up `data` before upgrading.
+
+## v0.3.18 development build
+
+Drop local Markdown or text files onto Home or the editor to open them. Existing documents stay open, and each additional file opens in a separate window. Dropping an image alone into the editor still inserts it.
 
 ## What’s new in v0.2
 
@@ -84,11 +88,11 @@ Use `tools/core.cmd` for document-only tests. `editor.typography` compares text 
 Use an interactive Windows session and a fresh build directory. The scripts refuse to overwrite an existing build directory or release archive.
 
 ```powershell
-.\tools\release.cmd v0.2.10
+.\tools\release.cmd v0.3.18
 python tools/installer.py
 ```
 
-The first command runs CMake, Ninja, Cargo, CTest, packaging and verification. It extracts the ZIP into a path containing spaces and Chinese characters, launches Home and the sample, then runs UI tests against a separate copy. Find the ZIP in `release/0.2.10/` and `metrics.json`, `portable-ui.png` and `Testing/Temporary/LastTest.log` under `out/v0.2.10/`.
+The first command runs CMake, Ninja, Cargo, CTest, packaging and verification. It extracts the ZIP into a path containing spaces and Chinese characters, launches Home and the sample, then runs UI tests against a separate copy. Find the ZIP in `release/0.3.18/` and `metrics.json`, `portable-ui.png` and `Testing/Temporary/LastTest.log` under `out/v0.3.18/`.
 
 The second command builds an installer from the verified ZIP. Install Inno Setup 7 with its language files, including Simplified Chinese. Set `ISCC` to the compiler path if necessary. The installer uses a stable AppId for upgrades, `installed.ini` for per-user storage, the extensions in `src/app_resources.ixx` and icon resource 2. Uninstalling retains personal data. To migrate, close the editor and copy the portable `data` folder into an empty `%LOCALAPPDATA%\camelliaMd` directory.
 

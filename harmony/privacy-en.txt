@@ -1,0 +1,19 @@
+camelliaMd Privacy Policy
+Updated 30 December 2026
+
+yukigamau provides camelliaMd for local Markdown editing and preview. No account is required.
+
+Local data
+The app reads documents you open and their linked local resources. It saves or exports files at your request. Settings, recent file paths, access times, cursor positions and recovery drafts may be stored on your device. Selecting a background saves a copy or its path. The app does not upload documents or drafts to a developer server.
+
+Clipboard and files
+The editor may read the clipboard to check paste availability and to paste, and writes to it when you copy or cut. Denying clipboard access in system settings may limit pasting. The system picker handles file selection. Access to selected files may be retained to reopen them.
+
+External requests
+Opening, restoring or previewing a document with remote images may automatically contact image hosts. Downloading images also makes requests. Hosts can receive your IP address, image path and query parameters. Links may contain identifiers. HTTP requests are unencrypted. Consider going offline before opening untrusted files. External links you follow are subject to the destination site's policy.
+
+Retention and deletion
+You can clear recent history, replace the background and delete external files with a file manager. Saving or discarding changes clears the corresponding recovery draft. Other local data may remain until overwritten, cleared or uninstalled. Export in-app files before clearing data or uninstalling to avoid losing documents and drafts. Manage external files separately.
+
+Contact
+For questions, corrections or deletion requests, contact yvehuanghun@outlook.com. We use the email address and message you provide to respond to feedback. Please do not send passwords or private documents. Updated policies are available in Settings.

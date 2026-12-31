@@ -36,10 +36,27 @@ export {
 
 	class FilesView final : public QListWidget
 	{
-		QString directory, document;
+		QString directory, document, root;
+		bool allowed(const QString &path) const
+		{
+			if (root.isEmpty())
+				return true;
+			const auto base = QFileInfo(root).canonicalFilePath();
+			const auto target = QFileInfo(path).canonicalFilePath();
+			return !base.isEmpty() && !target.isEmpty() && !QDir(base).isRoot() &&
+				   (target == base || target.startsWith(base + '/'));
+		}
 
 	  public:
 		std::function<void(QString)> open;
+		std::function<void(QString, bool)> locationChanged;
+		void browseWithin(const QString &folder, const QString &file)
+		{
+			root = directory = QDir(folder).absolutePath();
+			document = file;
+			if (isVisible())
+				populate();
+		}
 		FilesView()
 		{
 			setObjectName("folderFiles");
@@ -56,6 +73,8 @@ export {
 					[this](QListWidgetItem *item)
 					{
 						auto path = item->data(Qt::UserRole).toString();
+						if (path.isEmpty() || !allowed(path))
+							return;
 						if (QFileInfo(path).isDir())
 						{
 							directory = path;
@@ -83,23 +102,31 @@ export {
 		void populate()
 		{
 			clear();
+			if (!root.isEmpty() && !allowed(directory))
+				directory = root;
 			QDir dir(directory);
 			auto add = [&](QString label, QString path, bool md)
 			{
 				auto row = new QListWidgetItem(md ? markdownIcon() : QIcon(), label, this);
 				row->setData(Qt::UserRole, path);
-				row->setToolTip(QDir::toNativeSeparators(path));
+				if (root.isEmpty()) row->setToolTip(QDir::toNativeSeparators(path));
 				if (path == document)
 					setCurrentItem(row);
 				return row;
 			};
 			QDir parent(dir);
-			bool up = parent.cdUp();
-			auto first = add("..", parent.absolutePath(), false);
-			if (!up)
-				first->setFlags(Qt::NoItemFlags);
-			const auto entries =
-				dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+			bool up = directory != root && parent.cdUp() && allowed(parent.absolutePath());
+			if (up || root.isEmpty())
+			{
+				auto first = add("..", parent.absolutePath(), false);
+				if (!up)
+					first->setFlags(Qt::NoItemFlags);
+			}
+			auto filters = QDir::AllEntries | QDir::NoDotAndDotDot;
+			if (!root.isEmpty())
+				filters |= QDir::NoSymLinks;
+			const auto entries = allowed(directory) ? dir.entryInfoList(filters, QDir::Name | QDir::IgnoreCase)
+													: QFileInfoList{};
 			for (bool markdown : {true, false})
 			{
 				for (const auto &info : entries)
@@ -109,6 +136,8 @@ export {
 						add(info.fileName(), info.absoluteFilePath(), md);
 				}
 			}
+			if (locationChanged)
+				locationChanged(QDir(root).relativeFilePath(directory), entries.isEmpty());
 			scrollToTop();
 		}
 	};

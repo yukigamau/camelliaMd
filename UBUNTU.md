@@ -6,6 +6,8 @@
 
 ## 使用便携包
 
+将本地 Markdown 或文本文件拖到开始页或编辑区即可打开。已有文档会保留在原窗口，同时拖入多个文档时分别打开。单独拖入图片仍会在编辑区插入图片。
+
 将 tar.gz 解压到有写权限的 Linux 目录，在其中运行 `./camelliaMd`。请完整保留 lib、plugins、res 和 examples。程序使用旁边的 data 目录保存配置。首次运行时如果缺少中文字体，可安装 `fonts-noto-cjk`。在 WSL2 下需启用 WSLg。
 
 使用系统窗口边框和 Qt 字体回退。运行代码需要 x-terminal-emulator 和相应的解释器。Python 使用 python3，Bash 使用 bash，C# 使用支持文件运行的 dotnet，PowerShell 使用 pwsh。Windows 批处理仅 Windows 版提供。Ctrl + 单击视频链接使用系统浏览器，编辑器不执行 iframe。
@@ -26,7 +28,7 @@ bash tools/ubuntu.sh package
 
 可用 `QT_ROOT` 和 `DEPS` 覆盖默认目录 `~/Qt/6.12.1/gcc_64` 与 `/mnt/c/code/thirdParty`。用 `JOBS` 调整默认并发数 4。默认构建目录为 `out/ubuntu-x64`。如跨文件系统编译较慢，先设置 `export BUILD_DIR="$HOME/build/camelliaMd"`，后续步骤在同一终端执行。
 
-每一步的日志写入 `out/ubuntu-操作名.log`。test 运行核心测试、图表与公式探针和一组离屏编辑器测试。package 检查共享库和渲染器，生成 `release/0.2.10/ubuntu/camelliaMd-0.2.10-ubuntu24.04-x64.tar.gz`。发布前还需在目标桌面验证中文输入、文件保存、主题和脚本启动。
+每一步的日志写入 `out/ubuntu-操作名.log`。test 运行核心测试、图表与公式探针和一组离屏编辑器测试。package 检查共享库和渲染器，生成 `release/0.3.18/ubuntu/camelliaMd-0.3.18-ubuntu24.04-x64.tar.gz`。发布前还需在目标桌面验证中文输入、文件保存、主题和脚本启动。
 
 ---
 
@@ -34,11 +36,13 @@ bash tools/ubuntu.sh package
 
 ### Run the portable build
 
+Drop local Markdown or text files onto Home or the editor to open them. Existing documents stay open, and each additional file opens in a separate window. Dropping an image alone into the editor still inserts it.
+
 Ubuntu 24.04 x64 support is experimental. From the directory containing the downloaded archive, run the following commands in a writable Linux location.
 
 ```bash
-tar -xzf camelliaMd-0.2.10-ubuntu24.04-x64.tar.gz
-cd camelliaMd-0.2.10-ubuntu24.04-x64
+tar -xzf camelliaMd-0.3.18-ubuntu24.04-x64.tar.gz
+cd camelliaMd-0.3.18-ubuntu24.04-x64
 ./camelliaMd
 ```
 
@@ -62,4 +66,4 @@ bash tools/ubuntu.sh package
 
 The `run` step is interactive. Close the editor to continue. Override `QT_ROOT` and `DEPS` if your Qt kit and dependency sources are outside `~/Qt/6.12.1/gcc_64` and `/mnt/c/code/thirdParty`. The default is four parallel jobs, configurable with `JOBS`. Builds go to `out/ubuntu-x64`. If cross-filesystem builds are slow, run `export BUILD_DIR="$HOME/build/camelliaMd"` before building and use the same terminal for subsequent steps.
 
-Each step logs to `out/ubuntu-<action>.log`. The test step runs core tests, diagram and math probes and a subset of offscreen editor tests. Packaging checks shared libraries and the renderer and writes `release/0.2.10/ubuntu/camelliaMd-0.2.10-ubuntu24.04-x64.tar.gz`. Before distributing, check Chinese input, saving, themes and script launching on the target desktop.
+Each step logs to `out/ubuntu-<action>.log`. The test step runs core tests, diagram and math probes and a subset of offscreen editor tests. Packaging checks shared libraries and the renderer and writes `release/0.3.18/ubuntu/camelliaMd-0.3.18-ubuntu24.04-x64.tar.gz`. Before distributing, check Chinese input, saving, themes and script launching on the target desktop.

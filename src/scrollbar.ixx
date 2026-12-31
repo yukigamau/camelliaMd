@@ -1,5 +1,6 @@
 module;
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 
 export module cam.ui:scrollbar;
 
@@ -63,8 +64,7 @@ export {
 				const auto c = QRectF(area(sc)).center();
 				const double sign = sc == QStyle::SC_ScrollBarSubLine ? -1 : 1;
 				g.setBrush(shade(active(sc) ? .68 : .39));
-				g.drawPolygon(
-					QPolygonF{c + QPointF(-4, -sign * 2), c + QPointF(4, -sign * 2), c + QPointF(0, sign * 3)});
+				drawing::polygon(g, {c + QPointF(-4, -sign * 2), c + QPointF(4, -sign * 2), c + QPointF(0, sign * 3)});
 			}
 		}
 

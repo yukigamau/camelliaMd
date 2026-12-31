@@ -9,30 +9,8 @@
 #include <sys/resource.h>
 #endif
 
-int main(int argc, char **argv)
+static QByteArray preview(const QByteArray &script)
 {
-#ifdef _WIN32
-	auto job = CreateJobObjectW(nullptr, nullptr);
-	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-	limits.ProcessMemoryLimit = 128 * 1024 * 1024;
-	limits.BasicLimitInformation.ActiveProcessLimit = 1;
-	if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) ||
-		!AssignProcessToJobObject(job, GetCurrentProcess()))
-		return 2;
-#else
-	rlimit limit{512 * 1024 * 1024, 512 * 1024 * 1024};
-	if (setrlimit(RLIMIT_AS, &limit))
-		return 2;
-#endif
-	qputenv("QV4_FORCE_INTERPRETER", "1");
-	QCoreApplication app(argc, argv);
-	QFile in, out;
-	if (!in.open(stdin, QIODevice::ReadOnly) || !out.open(stdout, QIODevice::WriteOnly))
-		return 3;
-	auto script = in.read(65537);
-	if (script.size() > 65536)
-		return 4;
 	QJSEngine js;
 	auto result = js.evaluate(QString::fromUtf8(R"js(
 const nodes=Object.create(null);
@@ -77,13 +55,68 @@ function preview(){
 	if (result.isError())
 	{
 		qWarning() << result.toString();
-		return 5;
+		return {};
 	}
 	auto html = result;
 	if (html.isError() || !html.isString())
-		return 6;
+		return {};
 	auto data = html.toString().toUtf8();
 	if (data.isEmpty() || data.size() > 65536)
-		return 7;
+		return {};
+	return data;
+}
+
+#ifdef CAM_OHOS
+#include "channel.h"
+#include <AbilityKit/native_child_process.h>
+#include <unistd.h>
+
+// The native child is short-lived and receives no file paths or application objects.
+extern "C" __attribute__((visibility("default"))) void CamelliaPreview(NativeChildProcess_Args args)
+{
+	auto channel = args.fdList.head;
+	if (!channel || !channel->fdName || qstrcmp(channel->fdName, "camellia") != 0) return;
+	int fd = channel->fd;
+	QByteArray input;
+	QDeadlineTimer timeout(2500);
+	if (!harmony::message(fd, input, false, timeout)) return;
+	qputenv("QV4_FORCE_INTERPRETER", "1");
+	int argc = 1;
+	char name[] = "camelliaScript";
+	char *argv[] = {name, nullptr};
+	QCoreApplication app(argc, argv);
+	auto output = preview(input);
+	harmony::message(fd, output, true, timeout);
+	close(fd);
+}
+#else
+int main(int argc, char **argv)
+{
+#ifdef _WIN32
+	auto job = CreateJobObjectW(nullptr, nullptr);
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+	limits.ProcessMemoryLimit = 128 * 1024 * 1024;
+	limits.BasicLimitInformation.ActiveProcessLimit = 1;
+	if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) ||
+		!AssignProcessToJobObject(job, GetCurrentProcess()))
+		return 2;
+#else
+	rlimit limit{512 * 1024 * 1024, 512 * 1024 * 1024};
+	if (setrlimit(RLIMIT_AS, &limit))
+		return 2;
+#endif
+	qputenv("QV4_FORCE_INTERPRETER", "1");
+	QCoreApplication app(argc, argv);
+	QFile in, out;
+	if (!in.open(stdin, QIODevice::ReadOnly) || !out.open(stdout, QIODevice::WriteOnly))
+		return 3;
+	auto script = in.read(65537);
+	if (script.size() > 65536)
+		return 4;
+	auto data = preview(script);
+	if (data.isEmpty()) return 7;
 	return out.write(data) == data.size() ? 0 : 8;
 }
+
+#endif

@@ -1,5 +1,6 @@
 module;
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 
 export module cam.ui:toolbar;
 export import :theme;
@@ -30,14 +31,10 @@ export {
 			const QColor ink(light ? "#222222" : "#f2f2f2");
 			const QColor paper(light ? "#fafafa" : "#191919");
 			p.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-			auto line = [&](QPolygonF points)
-			{
-				p.drawPolyline(points);
-			};
 			switch (symbol)
 			{
 			case Symbol::New:
-				line({{14, 3}, {5, 3}, {5, 21}, {19, 21}, {19, 8}, {14, 3}, {14, 8}, {19, 8}});
+				drawing::polyline(p, {{14, 3}, {5, 3}, {5, 21}, {19, 21}, {19, 8}, {14, 3}, {14, 8}, {19, 8}});
 				p.setPen(QPen(ink, 1.8));
 				p.drawLine(9, 14, 15, 14);
 				p.drawLine(12, 11, 12, 17);
@@ -45,14 +42,14 @@ export {
 			case Symbol::Open:
 				p.setBrush(QColor("#858585"));
 				p.setPen(QPen(ink, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-				p.drawPolygon(QPolygonF{{3, 19}, {3, 5}, {10, 5}, {12, 7}, {20, 7}, {20, 19}});
+				drawing::polygon(p, {{3, 19}, {3, 5}, {10, 5}, {12, 7}, {20, 7}, {20, 19}});
 				p.setBrush(paper);
-				p.drawPolygon(QPolygonF{{3, 19}, {6, 10}, {22, 10}, {19, 19}});
+				drawing::polygon(p, {{3, 19}, {6, 10}, {22, 10}, {19, 19}});
 				break;
 			case Symbol::Save:
 				p.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 				p.setBrush(paper);
-				p.drawPolygon(QPolygonF{{4, 4}, {17, 4}, {21, 8}, {21, 20}, {4, 20}});
+				drawing::polygon(p, {{4, 4}, {17, 4}, {21, 8}, {21, 20}, {4, 20}});
 				p.setBrush(QColor("#909090"));
 				p.drawRect(8, 4, 7, 5);
 				p.drawRect(8, 13, 9, 7);
@@ -65,7 +62,7 @@ export {
 					p.translate(24, 0);
 					p.scale(-1, 1);
 				}
-				line({{9, 4}, {4, 9}, {9, 14}});
+				drawing::polyline(p, {{9, 4}, {4, 9}, {9, 14}});
 				QPainterPath curve;
 				curve.moveTo(4, 9);
 				curve.cubicTo(15, 9, 20, 8, 20, 19);
@@ -99,8 +96,8 @@ export {
 				break;
 			}
 			case Symbol::Code:
-				line({{7, 7}, {2, 12}, {7, 17}});
-				line({{17, 7}, {22, 12}, {17, 17}});
+				drawing::polyline(p, {{7, 7}, {2, 12}, {7, 17}});
+				drawing::polyline(p, {{17, 7}, {22, 12}, {17, 17}});
 				p.drawLine(14, 5, 10, 19);
 				break;
 			}

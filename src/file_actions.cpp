@@ -14,11 +14,9 @@ import cam.markdown;
 namespace
 {
 	using E = cam::Encoding;
-	const QStringList encodings{"",	   "UTF-8", "UTF-8 BOM", "UTF-16 LE",	"UTF-16 BE",
-								"GB18030", "GBK",	"Big5",		 "Windows-1252"};
 	QString encodingName(E encoding)
 	{
-		return encoding == E::Auto ? QString(uiText("自动")) : encodings[int(encoding)];
+		return encoding == E::Auto ? QString(uiText("自动")) : QString::fromLatin1(cam::encodingLabel(encoding));
 	}
 	class CodecList final : public QListWidget
 	{
@@ -175,7 +173,8 @@ void Window::pickEncoding(int mode)
 		list->addItems({uiText("正文开头 Tab → 四个空格"), uiText("正文开头四个空格 → Tab"), uiText("正文中间和末尾 Tab → &#9;"),
 						uiText("代码块开头 Tab → 四个空格"), uiText("代码块开头四个空格 → Tab")});
 	else
-		list->addItems(encodings.mid(1));
+		for (const auto &choice : cam::encodingChoices)
+			list->addItem(QString::fromLatin1(choice.label));
 	QColor accent(property("accent").toString());
 	list->setStyleSheet(
 		QString("QListWidget{background:transparent;color:%1;border:1px solid %2;outline:0;}"
@@ -224,7 +223,7 @@ void Window::acceptEncoding()
 		edit->convertTabs(action);
 		return;
 	}
-	changeEncoding(E(action), mode == 1);
+	changeEncoding(cam::encodingChoices[action - 1].codec, mode == 1);
 }
 void Window::changeEncoding(E codec, bool reopen)
 try

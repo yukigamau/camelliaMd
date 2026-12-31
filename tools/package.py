@@ -11,7 +11,7 @@ cache=dict(line.strip().split("=",1) for line in (build/"CMakeCache.txt").read_t
 arch=cache["CAM_ARCH:STRING"]
 assert cache["CMAKE_BUILD_TYPE:STRING"]=="Release"
 testlog=(build/"Testing/Temporary/LastTest.log").read_text(errors="replace")
-if "Test Failed." in testlog or testlog.count("Test Passed.")<31:
+if "Test Failed." in testlog or testlog.count("Test Passed.")<32:
 	raise RuntimeError("Run the full CTest suite before packaging")
 import tempfile
 stage=Path(tempfile.mkdtemp(dir=build,prefix="portable-"))/"camelliaMd"

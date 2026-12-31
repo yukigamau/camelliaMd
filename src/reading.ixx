@@ -40,6 +40,27 @@ export {
 	struct Reading
 	{
 		QHash<QString, Visit> entries;
+		// Preserve local deletions and stars while merging visits from other windows.
+		void mergeUpdates(const QString &historyFile, const Reading &before)
+		{
+			Reading latest;
+			if (latest.load(historyFile))
+			{
+				for (auto it = latest.entries.cbegin(); it != latest.entries.cend(); ++it)
+				{
+					auto key = it.key();
+					if (!before.entries.contains(key))
+						entries.insert(key, it.value());
+					else if (entries.contains(key) && it->closed > entries[key].closed)
+					{
+						auto &row = entries[key];
+						bool star = row.starred;
+						row = it.value();
+						row.starred = star;
+					}
+				}
+			}
+		}
 		static QString key(const QString &p)
 		{
 			return QDir::cleanPath(QFileInfo(p).absoluteFilePath()).toCaseFolded();

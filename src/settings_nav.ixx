@@ -1,6 +1,7 @@
 module;
 #include "locale_ui.h"
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 
 export module cam.ui:settings_nav;
 
@@ -57,19 +58,19 @@ export {
 					p.drawLine(-8, -6, 7, -6);
 					p.drawLine(-8, 0, 3, 0);
 					p.drawLine(-8, 6, -3, 6);
-					p.drawPolygon(QPolygonF{{0, 8}, {1, 4}, {8, -3}, {11, 0}, {4, 7}});
+					drawing::polygon(p, {{0, 8}, {1, 4}, {8, -3}, {11, 0}, {4, 7}});
 					break;
 				case 3:
-					p.drawPolyline(QPolygonF{{-10, 0}, {0, -9}, {10, 0}});
-					p.drawPolyline(QPolygonF{{-8, -2}, {-8, 9}, {-2, 9}, {-2, 2}, {2, 2}, {2, 9}, {8, 9}, {8, -2}});
+					drawing::polyline(p, {{-10, 0}, {0, -9}, {10, 0}});
+					drawing::polyline(p, {{-8, -2}, {-8, 9}, {-2, 9}, {-2, 2}, {2, 2}, {2, 9}, {8, 9}, {8, -2}});
 					break;
 				case 6:
 					p.drawRect(-9, 0, 18, 9);
 					p.drawLine(0, 4, 0, -10);
-					p.drawPolyline(QPolygonF{{-5, -5}, {0, -10}, {5, -5}});
+					drawing::polyline(p, {{-5, -5}, {0, -10}, {5, -5}});
 					break;
 				case 5:
-					p.drawPolygon(QPolygonF{{-9, -9}, {4, -9}, {9, -4}, {9, 2}, {2, 9}, {-9, 9}});
+					drawing::polygon(p, {{-9, -9}, {4, -9}, {9, -4}, {9, 2}, {2, 9}, {-9, 9}});
 					p.drawRect(-4, -9, 6, 6);
 					p.drawLine(-4, 6, 7, -5);
 					break;
@@ -169,7 +170,7 @@ export {
 				if (active)
 					p.setBrush(QColor(128, 151, 180, 75));
 				p.drawEllipse(QPointF(0, 0), 13, 13);
-				p.drawPolyline(QPolygonF{{-1, -6}, {-7, 0}, {-1, 6}});
+				drawing::polyline(p, {{-1, -6}, {-7, 0}, {-1, 6}});
 				p.drawLine(-7, 0, 7, 0);
 			}
 		};

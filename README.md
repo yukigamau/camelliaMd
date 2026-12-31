@@ -9,8 +9,8 @@
 > **关于项目的诞生**  
 > 本项目的主要程序代码、界面实现、构建脚本和测试均由 **ChatGPT（OpenAI）** 完成。项目发起者 [yukigamau](https://github.com/yukigamau) 提出需求、设计方向及使用反馈，并负责项目维护。camelliaMd 是一次人与 AI 共同开发完整桌面软件的实践。
 
-- 当前版本 **0.2.10**
-- 平台 Windows x64，Ubuntu 24.04 x64 为实验性支持
+- 开发版本 **0.3.18**
+- 平台 Windows x64，Ubuntu 24.04 x64 与 [HarmonyOS ARM64](HARMONY.md) 为实验性支持
 - 项目许可证 [MIT](LICENSE)
 
 ## 下载
@@ -18,6 +18,10 @@
 [下载 v0.2.10](https://github.com/yukigamau/camelliaMd/releases/tag/v0.2.10) · [双语发布说明](RELEASE.md) · [Windows 使用指南](PORTABLE.md) · [Ubuntu 指南](UBUNTU.md)
 
 Windows x64 用户可选安装版（`-setup.exe`）或便携版（`.zip`）。Ubuntu 24.04 x64 用户请选择实验版（`.tar.gz`）。便携版请完整解压到可写目录，升级前备份 `data`。
+
+## v0.3.18 开发版
+
+将本地 Markdown 或文本文件拖到开始页或编辑区即可打开。已有文档会保留在原窗口，同时拖入多个文档时分别打开。单独拖入图片仍会在编辑区插入图片。
 
 ## v0.2 系列亮点
 
@@ -72,10 +76,10 @@ v0.2.10 是 v0.1.23 之后的首个公开版本。现在可以在多个窗口同
 在项目根目录启动 PowerShell，选择一个尚不存在的构建目录。工具不会覆盖现有目录或同名发布包。请先阅读下方「本机依赖」。
 
 ```powershell
-.\tools\release.cmd v0.2.10
+.\tools\release.cmd v0.3.18
 ```
 
-依次调用 CMake、Ninja、Cargo、CTest、tools/package.py 和 tools/verify.py。成功后，ZIP 保存在 release/0.2.10/，metrics.json、portable-ui.png 和 Testing/Temporary/LastTest.log 在 out/ 下的对应构建目录中。验证会创建一个含中文及空格的解压目录，启动并关闭开始页及示例，再用单独的副本执行界面测试。请在可交互的 Windows 会话运行。
+依次调用 CMake、Ninja、Cargo、CTest、tools/package.py 和 tools/verify.py。成功后，ZIP 保存在 release/0.3.18/，metrics.json、portable-ui.png 和 Testing/Temporary/LastTest.log 在 out/ 下的对应构建目录中。验证会创建一个含中文及空格的解压目录，启动并关闭开始页及示例，再用单独的副本执行界面测试。请在可交互的 Windows 会话运行。
 
 ### Windows 目标架构
 

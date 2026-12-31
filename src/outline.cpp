@@ -2,6 +2,7 @@ module;
 #include "locale_ui.h"
 #include <filesystem>
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 #include <md4c.h>
 
 module cam.ui;
@@ -28,7 +29,7 @@ namespace
 				if (isExpanded(idx))
 					p->rotate(90);
 				p->setBrush(QColor("#93a5bb"));
-				p->drawPolygon(QPolygonF{{-2, -4}, {2, 0}, {-2, 4}});
+				drawing::polygon(*p, {{-2, -4}, {2, 0}, {-2, 4}});
 			}
 			p->restore();
 		}
@@ -346,7 +347,7 @@ static QIcon commandIcon(QChar key, bool light)
 		for (int i : {-1, 1})
 		{
 			int y = 12 + i * 6, delta = (k == 'E' ? 1 : -1) * i * 3;
-			pen.drawPolyline(QPolygonF{{7., double(y - delta)}, {12., double(y)}, {17., double(y - delta)}});
+			drawing::polyline(pen, {{7., double(y - delta)}, {12., double(y)}, {17., double(y - delta)}});
 		}
 	}
 	else if (k == 'M' || k == 'T' || k == 'V' || k == 'N')
@@ -355,7 +356,7 @@ static QIcon commandIcon(QChar key, bool light)
 		pen.rotate(k == 'M' ? 180 : k == 'T' ? 0 : k == 'V' ? -90 : 90);
 		if (k == 'M' || k == 'T')
 			pen.drawLine(-9, 0, 8, 0);
-		pen.drawPolyline(QPolygonF{{2, -6}, {8, 0}, {2, 6}});
+		drawing::polyline(pen, {{2, -6}, {8, 0}, {2, 6}});
 	}
 	else
 		return {};

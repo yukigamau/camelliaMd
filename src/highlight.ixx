@@ -117,15 +117,21 @@ export {
 		QFont codeFont(const QFont &font) const
 		{
 			QFont result = font;
+#ifndef CAM_HARMONY_UI
 			if (code.family.isEmpty())
 				result.setFamily(QFontDatabase::hasFamily("Consolas")
 									 ? QString("Consolas")
 									 : QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+#endif
 			result = code.font(result);
 			result.setPointSizeF(font.pointSizeF() * appearance::pointSize(styles, appearance::Code) /
 								 appearance::pointSize(styles, appearance::Body));
 			if (!code.family.isEmpty())
 				return result;
+#ifdef CAM_HARMONY_UI
+			if (qApp->property("camPhone").toBool())
+				return result;
+#endif
 			result.setStyleStrategy(QFont::NoFontMerging);
 			return result;
 		}
@@ -201,7 +207,12 @@ export {
 					for (int i = link.capturedStart(1); i < link.capturedEnd(1); ++i)
 						setFormat(i, 1, applyRole(Link, styles, light, format(i)));
 				}
-				if (heading.hasMatch() && !sourceMode)
+				// Desktop source mode uses body size; mobile retains the preview hierarchy.
+				bool keepHeadingSize = !sourceMode;
+#ifdef CAM_HARMONY_UI
+				keepHeadingSize |= !qApp->property("camDesktop").toBool();
+#endif
+				if (heading.hasMatch() && keepHeadingSize)
 				{
 					for (int pos = 0; pos < text.size(); ++pos)
 					{

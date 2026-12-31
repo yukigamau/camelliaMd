@@ -1,5 +1,8 @@
 module;
 #include "locale_ui.h"
+#ifdef CAM_HARMONY_UI
+#include "desktop.h"
+#endif
 #include <QtWidgets/QtWidgets>
 #include <QtCore/private/qzipwriter_p.h>
 module cam.ui;
@@ -25,6 +28,9 @@ namespace
 		while (matches.hasNext())
 		{
 			auto match = matches.next();
+#ifdef CAM_HARMONY_UI
+			auto svg = harmony::renderBytes(match.captured(2), true, true, embedded != nullptr);
+#else
 			QProcess renderer;
 			renderer.start(QCoreApplication::applicationDirPath() + "/camelliaRender",
 						   embedded ? QStringList{"--flow", "--light", "--svg"} : QStringList{"--flow", "--light"});
@@ -33,6 +39,7 @@ namespace
 			if (!renderer.waitForFinished(8000) || renderer.exitCode() != 0)
 				continue;
 			auto svg = renderer.readAllStandardOutput();
+#endif
 			if (svg.isEmpty())
 				continue;
 			auto token = QUuid::createUuid().toString(QUuid::Id128);
@@ -442,20 +449,21 @@ bool Window::exportHtml(const QString &target)
 {
 	return exportDocument(target, 0);
 }
-bool Window::exportDocument(const QString &target, int mode)
+bool exportMarkdown(const QString &target, int mode, const QString &path, const QString &markdown,
+					const appearance::Styles &styles)
 try
 {
 	if (target.isEmpty() || (!path.isEmpty() && Reading::key(path) == Reading::key(target)))
 		return false;
 	if (mode == 3)
-		return bundle(path, source(), target);
+		return bundle(path, markdown, target);
 	if (mode < 3)
-		return writePage(webPage(source(), path, target), target, mode);
+		return writePage(webPage(markdown, path, target), target, mode);
 	QTextDocument doc;
 	doc.setBaseUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath() + "/"));
-	renderMarkdown(doc, source());
+	renderMarkdown(doc, markdown);
 	if (mode >= 6)
-		return wordFile(target, doc, mode == 6, edit->componentStyles());
+		return wordFile(target, doc, mode == 6, styles);
 	QSaveFile out(target);
 	if (!out.open(QIODevice::WriteOnly))
 		return false;
@@ -516,4 +524,9 @@ try
 catch (...)
 {
 	return false;
+}
+
+bool Window::exportDocument(const QString &target, int mode)
+{
+	return exportMarkdown(target, mode, path, source(), edit->componentStyles());
 }

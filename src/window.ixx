@@ -7,10 +7,40 @@ import cam.document;
 export import :editor;
 export import :reading;
 export import :caption;
+import :toolbar;
+import :outline;
+import :preferences;
 
 export {
+	bool exportMarkdown(const QString &target, int mode, const QString &path, const QString &markdown,
+						const appearance::Styles &styles);
 	class Window final : public QMainWindow
 	{
+		struct Commands
+		{
+			QToolBar *bar = nullptr;
+			Outline *outline = nullptr;
+			QHash<QAction *, toolbar::Symbol> symbols;
+			QAction *settings = nullptr, *blank = nullptr, *sample = nullptr, *saveAs = nullptr;
+			QAction *marks = nullptr, *dark = nullptr, *light = nullptr;
+		} commands;
+		void loadProfile(QString ini);
+		void setupFrame(const QSettings &config);
+		void setupAutosave(const QSettings &config);
+		void setupWorkspace(const QSettings &config);
+		void openLinkedDocument(const QString &fileName);
+		void setupStatus();
+		void setupSearch();
+		void setupFileActions();
+		void setupEditingActions(const QSettings &config);
+		void setupThemeActions(const QSettings &config);
+		void applyTheme(bool isLight, bool reload = true);
+		void showPreferences(int section);
+		void configurePreferences(appearance::Preferences *page, bool original);
+		void bindPreferenceFiles(appearance::Preferences *page);
+		void bindPreview(appearance::Preferences *page);
+		void previewAppearance(appearance::Preferences *page);
+		void savePreferences(appearance::Preferences *page, const std::function<void()> &closePage);
 		cam::Document file;
 		QString path, historyFile, settingsPath, profileOverride;
 		struct Shared

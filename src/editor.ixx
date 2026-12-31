@@ -114,6 +114,7 @@ export {
 		QHash<QString, QTextBlock> definitions;
 		QTextBlock referenceAt(QTextCursor cursor) const;
 		void jumpTo(QTextBlock target);
+		void openLink(const QString &href);
 		int verticalX = -1;
 		bool movingVertically = false;
 		bool eventFilter(QObject *, QEvent *) override;
@@ -121,6 +122,14 @@ export {
 		PathChoices *choices;
 		void focusOutEvent(QFocusEvent *) override;
 		bool continueMarkup();
+		void setHeadingLevel(int level);
+		void selectCodeOrDocument();
+		void moveVertical(QKeyEvent *event);
+		void moveHorizontal(QKeyEvent *event);
+		bool handlePreviewKey(QKeyEvent *event);
+		void insertTab();
+		void handleTextKey(QKeyEvent *event);
+		void insertLineBreak(bool paragraph);
 		void drawQuotes(QPainter &);
 		void activeMath();
 		void paintInline(QPainter &, QTextBlock, QPointF);
@@ -157,7 +166,7 @@ export {
 		bool projecting = false;
 		void schedule();
 		void pump();
-		void finished(bool ok);
+		void finished(bool ok, QImage im = {});
 		QImage fetch(const QString &key);
 		QSet<int> collapsedHeads, foldedBlocks;
 		void drawCollapse(QPainter &);
@@ -165,6 +174,16 @@ export {
 		QHash<QString, QImage> remoteImages;
 		QSet<QString> remoteRequested, remoteFailed;
 		void requestRemoteImage(const QString &source);
+		struct Paragraph;
+		struct ProjectionPass;
+		static void normalizeVideo(QString &source);
+		QString referenceSuffix(const QString &source) const;
+		void indexReferences();
+		void collectFoldedBlocks();
+		QHash<int, int> listWidths() const;
+		void placePreview(Preview &p, const QTextBlock &b, const QString &s, int n, int width,
+						  QHash<int, int> &extra, QList<QTextEdit::ExtraSelection> &hidden);
+		void reserveFrameSpace(int first, QHash<int, int> &extra);
 		Preview paragraph(QString source, int width, int number = -1, int digits = 0);
 		void paintEvent(QPaintEvent *) override;
 		void changeEvent(QEvent *) override;

@@ -2,8 +2,12 @@ module;
 #include "locale_ui.h"
 #include "crop.h"
 #include <QtWidgets/QtWidgets>
+#include "draw_points.h"
 
-#if defined(Q_OS_LINUX)
+#if defined(CAM_HARMONY_UI)
+#include "privacy.h"
+#define CAM_PLATFORM "HarmonyOS ARM64"
+#elif defined(Q_OS_LINUX)
 #define CAM_PLATFORM "Ubuntu x64"
 #elif defined(_M_ARM64)
 #define CAM_PLATFORM "Windows arm64"
@@ -91,6 +95,39 @@ export {
 				}
 			}
 		};
+		class LanguageChoice final : public QComboBox
+		{
+		  public:
+			LanguageChoice()
+			{
+				setView(new QListView);
+				setSizeAdjustPolicy(QComboBox::AdjustToContents);
+			}
+			QSize sizeHint() const override
+			{
+				auto size = QComboBox::sizeHint();
+				for (int i = 0; i < count(); ++i)
+					size.setWidth(qMax(size.width(), fontMetrics().horizontalAdvance(itemText(i)) + 52));
+				return size;
+			}
+			void paintEvent(QPaintEvent *) override
+			{
+				// Keep the native combo's input and accessibility, but never draw its platform bevel.
+				QPainter p(this);
+				p.setRenderHint(QPainter::Antialiasing);
+				const auto accent = QColor(window()->property("accent").toString());
+				const bool light = window()->property("lightUI").toBool();
+				const bool active = hasFocus() || underMouse() || view()->isVisible();
+				p.setBrush(theme::ink(QColor("#303030"), light));
+				p.setPen(active ? accent : theme::ink(QColor("#383838"), light));
+				p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 4, 4);
+				p.setPen(theme::ink(Qt::white, light));
+				p.drawText(rect().adjusted(10, 0, -30, 0), Qt::AlignVCenter | Qt::AlignLeft, currentText());
+				p.translate(width() - 16, height() / 2);
+				p.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				drawing::polyline(p, {{-4, -2}, {0, 2}, {4, -2}});
+			}
+		};
 		class BrightnessSlider final : public QSlider
 		{
 		  public:
@@ -170,7 +207,8 @@ export {
 				left->addWidget(back);
 				nav = new QListWidget;
 				nav->setObjectName("sections");
-				nav->addItems({uiText("开始"), uiText("常规"), uiText("界面外观"), uiText("组件样式"), uiText("信息"), uiText("另存为"), uiText("导出")});
+				nav->addItems({uiText("开始"), uiText("常规"), uiText("界面外观"), uiText("组件样式"), uiText("信息"),
+							   uiText("另存为"), uiText("导出")});
 				left->addWidget(nav, 1);
 				new NavigationDelegate(nav, light, true);
 				sidebar->setFixedWidth(184);
@@ -194,6 +232,27 @@ export {
 				scroll->setFrameShape(QFrame::NoFrame);
 				scroll->setWidget(pages);
 				main->addWidget(scroll, 1);
+				addGeneral(pages, marked, docDir);
+				addAppearance(pages, ui, bg);
+				auto components = new QWidget;
+				pages->addWidget(components);
+				addHome(pages, autoResume);
+				for (auto area : QList<QAbstractScrollArea *>{nav, scroll})
+					area->setVerticalScrollBar(new EditorScrollBar(area));
+				addInformation(pages);
+				addExports(pages);
+				bindNavigation(pages, scroll, heading, saveAs);
+				setupComponents(components, heading, spacing, indent);
+				// Like the About block, static setting text can be selected and copied.
+				for (auto label : findChildren<QLabel *>())
+					if (label->textInteractionFlags() == Qt::NoTextInteraction &&
+						!label->property("ownTypeface").toBool())
+						label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			}
+
+		  private:
+			void addGeneral(QStackedWidget *pages, bool marked, const QString &docDir)
+			{
 				auto general = new QWidget;
 				auto options = new QFormLayout(general);
 				options->setVerticalSpacing(18);
@@ -205,23 +264,24 @@ export {
 					rule->setStyleSheet("background:rgba(130,130,130,70);");
 					options->addRow(rule);
 				};
-				language=new QComboBox;
-                language->setObjectName("language");
-                language->addItem("English","en");
-                language->addItem("日本語","ja");
-                language->addItem("简体中文","zh_CN");
-                language->addItem("繁體中文","zh_TW");
-                auto languageRow=new QHBoxLayout;
-                languageRow->addWidget(language);
-                languageRow->addWidget(new QLabel(uiText("重启后生效")));
-                languageRow->addStretch();
-                options->addRow(uiText("语言"),languageRow);
-                auto themes = new QHBoxLayout;
+				language = new LanguageChoice;
+				language->setObjectName("language");
+				language->addItem("English", "en");
+				language->addItem("日本語", "ja");
+				language->addItem("简体中文", "zh_CN");
+				language->addItem("繁體中文", "zh_TW");
+				auto languageRow = new QHBoxLayout;
+				languageRow->setSpacing(16);
+				languageRow->addWidget(language);
+				languageRow->addWidget(new QLabel(uiText("重启后生效")));
+				languageRow->addStretch();
+				options->addRow(uiText("语言"), languageRow);
+				auto themes = new QHBoxLayout;
 				follow = new Switch(uiText("跟随系统"));
 				follow->setObjectName("followSystem");
 				mode = new Switch(uiText("深色模式"));
 				mode->setObjectName("themeChoice");
-				mode->setChecked(!light);
+				mode->setChecked(!styleLight);
 				themes->addWidget(follow);
 				themes->addSpacing(24);
 				themes->addWidget(mode);
@@ -295,6 +355,15 @@ export {
 						label->setMinimumHeight(30);
 					}
 				}
+				addShortcutGuide(options);
+				separatorRow();
+				options->addRow(uiText("版本"), new QLabel("camelliaMd  " + QCoreApplication::applicationVersion() +
+														   "    ·    " CAM_PLATFORM ""));
+				pages->addWidget(general);
+			}
+
+			void addShortcutGuide(QFormLayout *options)
+			{
 				auto keys = new QGridLayout;
 				keys->setHorizontalSpacing(22);
 				keys->setVerticalSpacing(9);
@@ -313,7 +382,7 @@ export {
 					keys->addWidget(key, row, 0, Qt::AlignLeft);
 					keys->addWidget(new QLabel(action), row, 1);
 				};
-				keyRow("Ctrl + 1–6",uiText("设置标题级别"));
+				keyRow("Ctrl + 1–6", uiText("设置标题级别"));
 				keyRow("Ctrl + F", uiText("搜索文档（点击放大镜切换源码搜索）"));
 				keyRow("Ctrl + /", uiText("切换源码"));
 				keyRow("Ctrl + \\", uiText("显示或隐藏视图"));
@@ -324,21 +393,27 @@ export {
 				keyTitle->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 				options->addRow(keyTitle, keys);
 				options->setAlignment(keyTitle, Qt::AlignTop);
-				separatorRow();
-				options->addRow(uiText("版本"), new QLabel("camelliaMd  0.2.10    ·    " CAM_PLATFORM ""));
-				pages->addWidget(general);
+			}
+
+			void addAppearance(QStackedWidget *pages, const QFont &ui, const Backdrop &bg)
+			{
 				auto fonts = new QWidget;
 				auto fontPanel = new QVBoxLayout(fonts);
 				fontPanel->setSpacing(16);
 				fontPanel->addWidget(new QLabel(uiText("应用于工具栏、菜单、状态栏和设置。正文与大纲沿用文档样式。")));
 				uiFont = new FontChoice;
 				uiFont->setObjectName("uiFont");
-				
+
 				uiFont->setCurrentFont(QFont(ui.family()));
-				
+
 				auto appearanceForm = new QFormLayout;
 				fontPanel->addLayout(appearanceForm);
-                appearanceForm->addRow(uiText("界面字体"),uiFont);
+				appearanceForm->addRow(uiText("界面字体"), uiFont);
+#ifdef CAM_HARMONY_UI
+				auto followFont = new QCheckBox(uiText("设备默认字体"));
+				followFont->setObjectName("deviceFont");
+				appearanceForm->addRow(followFont);
+#endif
 				accent = new QLineEdit(bg.accent);
 				accent->setObjectName("accent");
 				accent->setPlaceholderText(uiText("默认玫红 · ") + theme::rose.name().toUpper());
@@ -353,11 +428,19 @@ export {
 				connect(chooseColor, &QPushButton::clicked, this,
 						[=, this]
 						{
-							auto value = chooseColorDialog(
-								this, accent->text().isEmpty() ? theme::rose : QColor(accent->text()), uiText("强调色"));
+							auto value =
+								chooseColorDialog(this, accent->text().isEmpty() ? theme::rose : QColor(accent->text()),
+												  uiText("强调色"));
 							if (value.isValid())
 								accent->setText(value.name());
 						});
+				addBackgroundControls(appearanceForm, bg);
+				fontPanel->addStretch();
+				pages->addWidget(fonts);
+			}
+
+			void addBackgroundControls(QFormLayout *appearanceForm, const Backdrop &bg)
+			{
 				imagePath = new QLineEdit(bg.file);
 				imagePath->setObjectName("wallpaper");
 				imagePath->setReadOnly(true);
@@ -372,21 +455,28 @@ export {
 				fileRow->addWidget(imageEnabled);
 				fileRow->addWidget(imagePath);
 				fileRow->addWidget(choose);
-				crop=bg.crop;
-                auto cropButton=new QPushButton(uiText("裁剪…"));
-                cropButton->setObjectName("cropBackground");
-                cropButton->setEnabled(!bg.file.isEmpty());
-                fileRow->addWidget(cropButton);
-                fileRow->addWidget(remove);
-                connect(imagePath,&QLineEdit::textChanged,this,[this,cropButton](const QString &path){
-                    crop={};cropButton->setEnabled(!path.isEmpty());
-                });
-                connect(cropButton,&QPushButton::clicked,this,[this]{
-                    if(chooseCrop(this,imagePath->text(),crop)){
-                        imageEnabled->setChecked(true);
-                        if(cropChanged) cropChanged();
-                    }
-                });
+				crop = bg.crop;
+				auto cropButton = new QPushButton(uiText("裁剪…"));
+				cropButton->setObjectName("cropBackground");
+				cropButton->setEnabled(!bg.file.isEmpty());
+				fileRow->addWidget(cropButton);
+				fileRow->addWidget(remove);
+				connect(imagePath, &QLineEdit::textChanged, this,
+						[this, cropButton](const QString &path)
+						{
+							crop = {};
+							cropButton->setEnabled(!path.isEmpty());
+						});
+				connect(cropButton, &QPushButton::clicked, this,
+						[this]
+						{
+							if (chooseCrop(this, imagePath->text(), crop, new BrightnessSlider))
+							{
+								imageEnabled->setChecked(true);
+								if (cropChanged)
+									cropChanged();
+							}
+						});
 				appearanceForm->addRow(uiText("背景图片"), fileRow);
 				connect(remove, &QPushButton::clicked, imagePath, &QLineEdit::clear);
 				connect(choose, &QPushButton::clicked, this,
@@ -405,7 +495,8 @@ export {
 							}
 						});
 				auto glass = new QGridLayout;
-				QStringList labels = {uiText("设置页面"), uiText("标题栏、工具栏和底栏"), uiText("视图"), uiText("编辑区")};
+				QStringList labels = {uiText("设置页面"), uiText("标题栏、工具栏和底栏"), uiText("视图"),
+									  uiText("编辑区")};
 				for (int i = 0; i < 4; ++i)
 				{
 					blur[i] = new Switch(labels[i]);
@@ -430,10 +521,10 @@ export {
 				amount->addWidget(brightness);
 				amount->addWidget(spin);
 				appearanceForm->addRow(uiText("背景明暗"), amount);
-				fontPanel->addStretch();
-				pages->addWidget(fonts);
-				auto components = new QWidget;
-				pages->addWidget(components);
+			}
+
+			void addHome(QStackedWidget *pages, bool autoResume)
+			{
 				auto recent = historyPanel(&history,
 										   [this](QString file, bool readOnly)
 										   {
@@ -465,7 +556,8 @@ export {
 				};
 				blank = tile("blankDocument", uiText("空白文档"), markdownIcon());
 				sample = tile("sampleDocument", uiText("教程"), qApp->windowIcon());
-				browse = tile("browseDocument", uiText("打开本地文件"), toolbar::icon(toolbar::Symbol::Open, light));
+				browse =
+					tile("browseDocument", uiText("打开本地文件"), toolbar::icon(toolbar::Symbol::Open, styleLight));
 				create->addStretch();
 				home->addLayout(create);
 				auto line = new QFrame;
@@ -482,27 +574,67 @@ export {
 				recent->findChild<QTreeWidget *>()->setMinimumHeight(135);
 				home->addWidget(recent, 1);
 				pages->insertWidget(0, start);
-				for (auto area : QList<QAbstractScrollArea *>{nav, scroll})
-					area->setVerticalScrollBar(new EditorScrollBar(area));
+			}
+
+			QLabel *aboutLabel()
+			{
 				auto about = new QLabel;
 				about->setObjectName("aboutText");
 				about->setTextFormat(Qt::RichText);
 				about->setTextInteractionFlags(Qt::TextBrowserInteraction);
 				about->setOpenExternalLinks(true);
+#ifdef CAM_HARMONY_UI
+				const auto licenses = QUrl("camellia:licenses");
+				about->setOpenExternalLinks(false);
+				connect(about, &QLabel::linkActivated, about,
+						[about, licenses](const QString &url)
+						{
+							const bool privacy = url == "camellia:privacy";
+							if (!privacy && QUrl(url) != licenses)
+							{
+								if (url.startsWith("https://"))
+									QDesktopServices::openUrl(QUrl(url));
+								return;
+							}
+							QFile file(":/notices.txt");
+							if (!privacy && !file.open(QIODevice::ReadOnly))
+								return;
+							auto viewer = new QPlainTextEdit(about->window());
+							viewer->setWindowFlag(Qt::Window);
+							viewer->setAttribute(Qt::WA_DeleteOnClose);
+							viewer->setWindowTitle(privacy ? harmony::privacyTitle() : QStringLiteral("camelliaMd · Licenses"));
+							viewer->setReadOnly(true);
+							viewer->setPlainText(privacy ? harmony::privacyText() : QString::fromUtf8(file.readAll()));
+							viewer->resize(760, 560);
+							viewer->show();
+						});
+#else
 				const auto licenses = QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + "/licenses");
-				const auto linkColor = theme::ink(QColor("#66ccff"), light).name();
+#endif
+				const auto linkColor = theme::ink(QColor("#66ccff"), styleLight).name();
 				about->setText(
-					(QString(uiText("<p>本程序为【山茶花】系列作品</p>")) +
-							"<p>camelliaMd &nbsp; 0.2.10 &nbsp; · &nbsp; " CAM_PLATFORM "</p>" +
-							uiText("<p>离线 Markdown 编辑器</p>") +
-							"<p>Qt Widgets &nbsp; / &nbsp; MD4C &nbsp; / &nbsp; MicroTeX &nbsp; / &nbsp; Mermaid "
-							"&nbsp; / &nbsp; Tree-sitter</p>" +
-							uiText("<p>第三方许可见程序目录中的 <a style='color:%1' href='%2'>licenses</a> 文件夹。</p>") +
-							uiText("<p>开源仓库：<a style='color:%1' ") +
-							"href='https://github.com/yukigamau/camelliaMd'>github.com/yukigamau/camelliaMd</a></p>")
+					(QString(uiText("<p>本程序为【山茶花】系列作品</p>")) + "<p>camelliaMd &nbsp; " +
+					 QCoreApplication::applicationVersion() + " &nbsp; · &nbsp; " CAM_PLATFORM "</p>" +
+					 uiText("<p>离线 Markdown 编辑器</p>") +
+					 "<p>Qt Widgets &nbsp; / &nbsp; MD4C &nbsp; / &nbsp; MicroTeX &nbsp; / &nbsp; Mermaid "
+					 "&nbsp; / &nbsp; Tree-sitter</p>" +
+#ifdef CAM_HARMONY_UI
+					 QString("<p><a style='color:%1' href='camellia:privacy'>") + harmony::privacyTitle() + "</a></p>" +
+                     QString("<p><a style='color:%1' href='%2'>Third-party licenses</a></p>") +
+#else
+					 uiText("<p>第三方许可见程序目录中的 <a style='color:%1' href='%2'>licenses</a> 文件夹。</p>") +
+#endif
+					 uiText("<p>开源仓库：<a style='color:%1' ") +
+					 "href='https://github.com/yukigamau/camelliaMd'>github.com/yukigamau/camelliaMd</a></p>")
 						.arg(linkColor, licenses.toString(QUrl::FullyEncoded).toHtmlEscaped()));
 				about->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 				about->setWordWrap(true);
+				return about;
+			}
+
+			void addInformation(QStackedWidget *pages)
+			{
+				auto about = aboutLabel();
 				auto info = new QWidget;
 				auto content = new QVBoxLayout(info);
 				content->setContentsMargins(0, 0, 0, 0);
@@ -516,6 +648,7 @@ export {
 				auto scripts = new QLabel(uiText("脚本"));
 				scripts->setStyleSheet("font-size:20px;font-weight:600;");
 				content->addWidget(scripts);
+#ifndef CAM_HARMONY_UI
 				auto languages = new QLabel;
 				languages->setTextFormat(Qt::RichText);
 				languages->setTextInteractionFlags(Qt::TextBrowserInteraction);
@@ -535,13 +668,16 @@ export {
 							  });
 					languages->setText(names.join("、"));
 				}
+#endif
 				content->addSpacing(10);
 				auto scriptGrid = new QGridLayout;
 				scriptGrid->setHorizontalSpacing(32);
 				scriptGrid->setVerticalSpacing(22);
 				scriptGrid->setColumnStretch(1, 1);
+#ifndef CAM_HARMONY_UI
 				scriptGrid->addWidget(new QLabel(uiText("<b>代码块运行</b>")), 0, 0);
 				scriptGrid->addWidget(languages, 0, 1);
+#endif
 				content->addLayout(scriptGrid);
 				content->addSpacing(10);
 				auto jsLabel = new QLabel(uiText("JavaScript（HTML 中的 &lt;script&gt;，离线运行）"));
@@ -550,6 +686,7 @@ export {
 				scriptGrid->addWidget(new QLabel(uiText("<b>脚本预览</b>")), 1, 0);
 				scriptGrid->addWidget(jsLabel, 1, 1);
 				content->addSpacing(10);
+#ifndef CAM_HARMONY_UI
 				content->addWidget(new QLabel(uiText("请先安装对应的命令行环境，仅运行可信代码。")));
 				auto clearCache = new QPushButton(uiText("清理代码运行缓存"));
 				content->addWidget(clearCache, 0, Qt::AlignLeft);
@@ -567,6 +704,7 @@ export {
 						else
 							QMessageBox::information(clearCache, uiText("代码运行缓存"), uiText("已清理。"));
 					});
+#endif
 				auto scriptRule = new QFrame;
 				scriptRule->setFixedHeight(1);
 				scriptRule->setStyleSheet(split->styleSheet());
@@ -577,13 +715,17 @@ export {
 				content->addWidget(about);
 				content->addStretch();
 				pages->addWidget(info);
+			}
+
+			void addExports(QStackedWidget *pages)
+			{
 				auto exports = new QWidget;
 				pages->addWidget(exports);
 				auto columns = new QHBoxLayout(exports);
 				auto formats = new QListWidget;
 				formats->setFixedWidth(145);
 				formats->addItems({"HTML", "PDF", "DOCX"});
-				new NavigationDelegate(formats, light, false);
+				new NavigationDelegate(formats, styleLight, false);
 				columns->addWidget(formats);
 				auto exportRule = new QFrame;
 				exportRule->setFixedWidth(1);
@@ -595,10 +737,10 @@ export {
 				auto choices = new QStackedWidget;
 				columns->addWidget(choices, 1);
 				int id = 0;
-				for (auto names :
-					 QList<QStringList>{{uiText("导出单个 HTML"), uiText("导出无格式 HTML"), uiText("导出 HTML 与 CSS"), uiText("打包文件夹")},
-										{uiText("直接导出"), uiText("导出带目录")},
-										{uiText("直接导出"), uiText("清空样式")}})
+				for (auto names : QList<QStringList>{{uiText("导出单个 HTML"), uiText("导出无格式 HTML"),
+													  uiText("导出 HTML 与 CSS"), uiText("打包文件夹")},
+													 {uiText("直接导出"), uiText("导出带目录")},
+													 {uiText("直接导出"), uiText("清空样式")}})
 				{
 					auto panel = new QWidget;
 					auto grid = new QGridLayout(panel);
@@ -613,9 +755,10 @@ export {
 						btn->setObjectName("exportMode" + QString::number(id));
 						grid->addWidget(btn, j, 0);
 						auto description = new QLabel(QStringList{
-							uiText("样式内嵌到网页中"), uiText("仅保留文档结构和内容"), uiText("样式保存在独立的 CSS 文件中"),
-							uiText("递归转换链接的 Markdown 文档并复制本地资源"), uiText("将当前文档排版为 PDF"),
-							uiText("在文档开头加入标题目录"), uiText("保留文档字体、字号和强调样式"), uiText("仅保留纯文本段落")}[id]);
+							uiText("样式内嵌到网页中"), uiText("仅保留文档结构和内容"),
+							uiText("样式保存在独立的 CSS 文件中"), uiText("递归转换链接的 Markdown 文档并复制本地资源"),
+							uiText("将当前文档排版为 PDF"), uiText("在文档开头加入标题目录"),
+							uiText("保留文档字体、字号和强调样式"), uiText("仅保留纯文本段落")}[id]);
 						description->setWordWrap(true);
 						grid->addWidget(description, j, 1);
 					}
@@ -624,26 +767,20 @@ export {
 				}
 				connect(formats, &QListWidget::currentRowChanged, choices, &QStackedWidget::setCurrentIndex);
 				formats->setCurrentRow(0);
-				connect(nav, &QListWidget::itemClicked, this,
-						[=, this](QListWidgetItem *item)
-						{
-							if (nav->row(item) == 5)
-							{
-								back->click();
-								if (!isVisible())
-									saveAs->trigger();
-							}
-						});
-				connect(nav, &QListWidget::itemActivated, this,
-						[=, this](QListWidgetItem *item)
-						{
-							if (isVisible() && nav->row(item) == 5)
-							{
-								back->click();
-								if (!isVisible())
-									saveAs->trigger();
-							}
-						});
+			}
+
+			void bindNavigation(QStackedWidget *pages, QScrollArea *scroll, QLabel *heading, QAction *saveAs)
+			{
+				auto saveCopy = [this, saveAs](QListWidgetItem *item)
+				{
+					if (!isVisible() || nav->row(item) != 5)
+						return;
+					back->click();
+					if (!isVisible())
+						saveAs->trigger();
+				};
+				connect(nav, &QListWidget::itemClicked, this, saveCopy);
+				connect(nav, &QListWidget::itemActivated, this, saveCopy);
 				connect(nav, &QListWidget::currentRowChanged, this,
 						[=, this](int n)
 						{
@@ -653,17 +790,38 @@ export {
 							pages->setCurrentIndex(n == 6 ? 5 : n);
 							heading->setText(n == 0	  ? QString(uiText("新建"))
 											 : n == 4 ? QString(uiText("文件"))
-											 : n == 3 ? QString(uiText("组件样式   ·   ")) + (styleLight ? uiText("浅色") : uiText("深色"))
+											 : n == 3 ? QString(uiText("组件样式   ·   ")) +
+															(styleLight ? uiText("浅色") : uiText("深色"))
 													  : nav->item(n)->text());
 						});
 				nav->setCurrentRow(0);
+				new QShortcut(QKeySequence(Qt::Key_Escape), this,
+							  [this]
+							  {
+								  if (discard)
+									  discard();
+							  });
+			}
+			struct ComponentControls
+			{
+				QListWidget *list;
+				FontChoice *family;
+				QDoubleSpinBox *points;
+				QLineEdit *color;
+				QCheckBox *sameBody, *sameUI, *inheritSize, *bold, *italic;
+				QLabel *preview;
+				QPushButton *pick, *reset, *importButton, *exportButton;
+			} controls{};
+
+			void setupComponents(QWidget *components, QLabel *heading, double spacing, bool indent)
+			{
 				auto row = new QHBoxLayout(components);
 				row->setSpacing(16);
 				auto list = new QListWidget;
 				list->setObjectName("components");
 				list->setVerticalScrollBar(new EditorScrollBar(list));
 				list->setFixedWidth(145);
-				new NavigationDelegate(list, light, false);
+				new NavigationDelegate(list, styleLight, false);
 				for (auto spec : specs)
 					list->addItem(uiText(spec.title));
 				auto componentNav = new QVBoxLayout;
@@ -687,6 +845,37 @@ export {
 				row->addLayout(panel, 1);
 				auto form = new QFormLayout;
 				panel->addLayout(form);
+				addFontControls(form);
+				addParagraphControls(form, spacing, indent);
+				auto preview = new QLabel;
+				preview->setProperty("ownTypeface", true);
+				preview->setAlignment(Qt::AlignCenter);
+				preview->setMinimumHeight(108);
+				panel->addWidget(preview);
+				panel->addStretch();
+				auto command = [&](QString label)
+				{
+					auto b = new NavigationButton(label, styleLight, false, true);
+					b->setFixedWidth(list->width());
+					componentNav->addWidget(b);
+					return b;
+				};
+				auto reset = command(uiText("恢复此项默认值"));
+				reset->setObjectName("resetStyle");
+				auto in = command(uiText("导入样式…"));
+				auto out = command(uiText("导出样式…"));
+				controls.list = list;
+				controls.preview = preview;
+				controls.reset = reset;
+				controls.importButton = in;
+				controls.exportButton = out;
+				bindFontControls();
+				bindStyleCommands(heading);
+				list->setCurrentRow(0);
+			}
+
+			void addFontControls(QFormLayout *form)
+			{
 				auto family = new FontChoice;
 
 				auto fontTitle = new QLabel(uiText("字体"));
@@ -731,6 +920,19 @@ export {
 				flags->addWidget(italic);
 				flags->addStretch();
 				form->addRow(uiText("字形"), flags);
+				controls.family = family;
+				controls.points = points;
+				controls.color = color;
+				controls.sameBody = sameBody;
+				controls.sameUI = sameUI;
+				controls.inheritSize = inheritSize;
+				controls.bold = bold;
+				controls.italic = italic;
+				controls.pick = pick;
+			}
+
+			void addParagraphControls(QFormLayout *form, double spacing, bool indent)
+			{
 				auto paraRule = new QFrame;
 				paraRule->setFixedHeight(1);
 				paraRule->setStyleSheet("background:rgba(130,130,130,70);");
@@ -750,207 +952,181 @@ export {
 				firstIndent->setObjectName("firstIndent");
 				firstIndent->setChecked(indent);
 				form->addRow(uiText("首行缩进"), firstIndent);
-				auto preview = new QLabel;
-				preview->setProperty("ownTypeface", true);
-				preview->setAlignment(Qt::AlignCenter);
-				preview->setMinimumHeight(108);
-				panel->addWidget(preview);
-				panel->addStretch();
-				auto command = [&](QString label)
-				{
-					auto b = new NavigationButton(label, light, false, true);
-					b->setFixedWidth(list->width());
-					componentNav->addWidget(b);
-					return b;
-				};
-				auto reset = command(uiText("恢复此项默认值"));
-				reset->setObjectName("resetStyle");
-				auto in = command(uiText("导入样式…"));
-				auto out = command(uiText("导出样式…"));
-				new QShortcut(QKeySequence(Qt::Key_Escape), this,
-							  [this]
-							  {
-								  if (discard)
-									  discard();
-							  });
-				auto show = [=, this]
-				{
-					int i = list->currentRow();
-					if (i < 0)
-						return;
-					loading = true;
-					auto spec = specs[i];
-					auto body = styles.value(Body);
-					auto s = styles.value(i);
-					auto resolved = resolve(styles, uiFont->currentFont().family());
-					int mode = fontSource(s, i);
-					inheritSize->setVisible(i != Body);
-					inheritSize->setChecked(i != Body && (s.points == 0 || (s.points < 0 && i > H6)));
-					points->setEnabled(!inheritSize->isChecked());
-					points->setValue(pointSize(styles, i));
-					auto font = QFont(resolved.value(i).family, 12);
-					sameBody->setEnabled(i != Body);
-					sameBody->setChecked(mode == 1);
-					sameUI->setChecked(mode == 2);
-					family->setEnabled(mode == 0);
-					if (spec.bold)
-						font.setBold(true);
-					if (spec.italic)
-						font.setItalic(true);
-					font = resolved.value(i).font(font);
-					auto ink = s.color;
-					if (!ink.isValid())
-						ink = spec.color ? theme::ink(QColor(spec.color), styleLight) : body.color;
-					if (!ink.isValid())
-						ink = theme::ink(Qt::white, styleLight);
-					family->setCurrentFont(font);
-					bold->setChecked(font.bold());
-					italic->setChecked(font.italic());
-					color->setText(ink.name());
-					preview->setText(i == Code ? "int main() { return 0; }" : uiText("山茶花开  Camellia 123"));
-					pick->setToolTip(i == Code ? uiText("自定义代码块颜色会关闭语法配色；恢复默认可重新启用。")
-											   : uiText("选择文字颜色"));
-					loading = false;
-				};
-				auto update = [=, this]
-				{
-					if (loading)
-						return;
-					bool valid = color->hasAcceptableInput();
-					color->setToolTip(valid ? QString() : QString(uiText("请输入 #RRGGBB 格式的颜色")));
-					if (!valid)
-						return;
-					auto f =
-						QFont(resolve(styles, uiFont->currentFont().family()).value(list->currentRow()).family, 15);
-					f.setPointSize(15);
-					f.setBold(bold->isChecked());
-					f.setItalic(italic->isChecked());
-					f.setPointSizeF(qMin(40., pointSize(styles, list->currentRow())));
-					preview->setFont(f);
-					preview->setStyleSheet(QString("color:%1;background:%2;border-radius:6px;")
-											   .arg(color->text(), styleLight ? "#ffffff" : "#000000"));
-				};
-				QObject::connect(list, &QListWidget::currentRowChanged, this,
+			}
+
+			void refreshComponent()
+			{
+				int i = controls.list->currentRow();
+				if (i < 0)
+					return;
+				loading = true;
+				auto spec = specs[i];
+				auto body = styles.value(Body);
+				auto s = styles.value(i);
+				auto resolved = resolve(styles, uiFont->currentFont().family());
+				int mode = fontSource(s, i);
+				controls.inheritSize->setVisible(i != Body);
+				controls.inheritSize->setChecked(i != Body && (s.points == 0 || (s.points < 0 && i > H6)));
+				controls.points->setEnabled(!controls.inheritSize->isChecked());
+				controls.points->setValue(pointSize(styles, i));
+				auto font = QFont(resolved.value(i).family, 12);
+				controls.sameBody->setEnabled(i != Body);
+				controls.sameBody->setChecked(mode == 1);
+				controls.sameUI->setChecked(mode == 2);
+				controls.family->setEnabled(mode == 0);
+				if (spec.bold)
+					font.setBold(true);
+				if (spec.italic)
+					font.setItalic(true);
+				font = resolved.value(i).font(font);
+				auto ink = s.color;
+				if (!ink.isValid())
+					ink = spec.color ? theme::ink(QColor(spec.color), styleLight) : body.color;
+				if (!ink.isValid())
+					ink = theme::ink(Qt::white, styleLight);
+				controls.family->setCurrentFont(font);
+				controls.bold->setChecked(font.bold());
+				controls.italic->setChecked(font.italic());
+				controls.color->setText(ink.name());
+				controls.preview->setText(i == Code ? "int main() { return 0; }" : uiText("山茶花开  Camellia 123"));
+				controls.pick->setToolTip(i == Code ? uiText("自定义代码块颜色会关闭语法配色；恢复默认可重新启用。")
+													: uiText("选择文字颜色"));
+				loading = false;
+				updateComponentPreview();
+			}
+
+			void updateComponentPreview()
+			{
+				if (loading)
+					return;
+				bool valid = controls.color->hasAcceptableInput();
+				controls.color->setToolTip(valid ? QString() : QString(uiText("请输入 #RRGGBB 格式的颜色")));
+				if (!valid)
+					return;
+				auto f = QFont(
+					resolve(styles, uiFont->currentFont().family()).value(controls.list->currentRow()).family, 15);
+				f.setPointSize(15);
+				f.setBold(controls.bold->isChecked());
+				f.setItalic(controls.italic->isChecked());
+				f.setPointSizeF(qMin(40., pointSize(styles, controls.list->currentRow())));
+				controls.preview->setFont(f);
+				controls.preview->setStyleSheet(QString("color:%1;background:%2;border-radius:6px;")
+													.arg(controls.color->text(), styleLight ? "#ffffff" : "#000000"));
+			}
+
+			void bindFontControls()
+			{
+				QObject::connect(controls.list, &QListWidget::currentRowChanged, this,
 								 [=, this]
 								 {
-									 show();
-									 update();
+									 refreshComponent();
 								 });
-				connect(points, &QDoubleSpinBox::valueChanged, this,
+				connect(controls.points, &QDoubleSpinBox::valueChanged, this,
 						[=, this](double value)
 						{
 							if (!loading)
 							{
-								styles[list->currentRow()].points = value;
-								update();
+								styles[controls.list->currentRow()].points = value;
+								updateComponentPreview();
 							}
 						});
-				connect(inheritSize, &QAbstractButton::toggled, this,
+				connect(controls.inheritSize, &QAbstractButton::toggled, this,
 						[=, this](bool on)
 						{
 							if (!loading)
 							{
-								styles[list->currentRow()].points = on ? 0 : points->value();
-								show();
-								update();
+								styles[controls.list->currentRow()].points = on ? 0 : controls.points->value();
+								refreshComponent();
 							}
 						});
-				QObject::connect(family, &QFontComboBox::currentFontChanged, this,
+				QObject::connect(controls.family, &QFontComboBox::currentFontChanged, this,
 								 [=, this](const QFont &f)
 								 {
-									 if (!loading && family->isEnabled())
+									 if (!loading && controls.family->isEnabled())
 									 {
-										 auto &s = styles[list->currentRow()];
+										 auto &s = styles[controls.list->currentRow()];
 										 s.family = f.family();
 										 s.fontSource = 0;
-										 update();
+										 updateComponentPreview();
 									 }
 								 });
-				QObject::connect(bold, &QCheckBox::toggled, this,
-								 [=, this](bool v)
-								 {
-									 if (!loading)
-									 {
-										 styles[list->currentRow()].bold = v;
-										 update();
-									 }
-								 });
-				QObject::connect(italic, &QCheckBox::toggled, this,
-								 [=, this](bool v)
-								 {
-									 if (!loading)
-									 {
-										 styles[list->currentRow()].italic = v;
-										 update();
-									 }
-								 });
-				QObject::connect(color, &QLineEdit::textChanged, this,
+				auto bindFlag = [this](QCheckBox *box, auto member)
+				{
+					connect(box, &QCheckBox::toggled, this,
+							[this, member](bool value)
+							{
+								if (loading)
+									return;
+								styles[controls.list->currentRow()].*member = value;
+								updateComponentPreview();
+							});
+				};
+				bindFlag(controls.bold, &Style::bold);
+				bindFlag(controls.italic, &Style::italic);
+				QObject::connect(controls.color, &QLineEdit::textChanged, this,
 								 [=, this]
 								 {
 									 if (loading)
 										 return;
-									 if (color->hasAcceptableInput())
-										 styles[list->currentRow()].color = QColor(color->text());
-									 update();
+									 if (controls.color->hasAcceptableInput())
+										 styles[controls.list->currentRow()].color = QColor(controls.color->text());
+									 updateComponentPreview();
 								 });
 				auto inherit = [=, this](int mode, bool on)
 				{
-					if (loading || list->currentRow() < 0)
+					if (loading || controls.list->currentRow() < 0)
 						return;
-					auto &s = styles[list->currentRow()];
+					auto &s = styles[controls.list->currentRow()];
 					if (on)
 					{
 						s.fontSource = mode;
 					}
-					else if (fontSource(s, list->currentRow()) == mode)
+					else if (fontSource(s, controls.list->currentRow()) == mode)
 					{
 						s.fontSource = 0;
-						s.family = family->currentFont().family();
+						s.family = controls.family->currentFont().family();
 					}
-					show();
-					update();
+					refreshComponent();
 				};
-				connect(sameBody, &QCheckBox::toggled, this,
+				connect(controls.sameBody, &QCheckBox::toggled, this,
 						[inherit](bool v)
 						{
 							inherit(1, v);
 						});
-				connect(sameUI, &QCheckBox::toggled, this,
+				connect(controls.sameUI, &QCheckBox::toggled, this,
 						[inherit](bool v)
 						{
 							inherit(2, v);
 						});
-				connect(uiFont, &QFontComboBox::currentFontChanged, this,
-						[=]
-						{
-							show();
-							update();
-						});
-				connect(pick, &QPushButton::clicked, this,
+				connect(uiFont, &QFontComboBox::currentFontChanged, this, &Preferences::refreshComponent);
+				connect(controls.pick, &QPushButton::clicked, this,
 						[=, this]
 						{
-							auto value = chooseColorDialog(this, QColor(color->text()), uiText("文字颜色"));
+							auto value = chooseColorDialog(this, QColor(controls.color->text()), uiText("文字颜色"));
 							if (value.isValid())
-								color->setText(value.name());
+								controls.color->setText(value.name());
 						});
-				QObject::connect(reset, &QPushButton::clicked, this,
+			}
+
+			void bindStyleCommands(QLabel *heading)
+			{
+				QObject::connect(controls.reset, &QPushButton::clicked, this,
 								 [=, this]
 								 {
 									 lineSpacing->setValue(1);
 									 firstIndent->setChecked(false);
-									 styles.remove(list->currentRow());
-									 show();
-									 update();
+									 styles.remove(controls.list->currentRow());
+									 refreshComponent();
 								 });
-				connect(out, &QPushButton::clicked, this,
+				connect(controls.exportButton, &QPushButton::clicked, this,
 						[this]
 						{
-							auto file =
-								QFileDialog::getSaveFileName(this, uiText("导出组件样式"), "styles.json", "JSON (*.json)");
+							auto file = QFileDialog::getSaveFileName(this, uiText("导出组件样式"), "styles.json",
+																	 "JSON (*.json)");
 							if (!file.isEmpty() && !exportStyles(file, styles))
 								QMessageBox::warning(this, uiText("组件样式"), uiText("导出失败。"));
 						});
-				connect(in, &QPushButton::clicked, this,
+				connect(controls.importButton, &QPushButton::clicked, this,
 						[=, this]
 						{
 							auto file = QFileDialog::getOpenFileName(this, uiText("导入组件样式"), {}, "JSON (*.json)");
@@ -960,8 +1136,7 @@ export {
 								QMessageBox::warning(this, uiText("组件样式"), uiText("无法读取组件样式。"));
 							else
 							{
-								show();
-								update();
+								refreshComponent();
 							}
 						});
 				connect(mode, &QCheckBox::toggled, this,
@@ -972,16 +1147,10 @@ export {
 							styles.swap(alternate);
 							styleLight = !dark;
 							if (nav->currentRow() == 3)
-								heading->setText(QString(uiText("组件样式   ·   ")) + (styleLight ? uiText("浅色") : uiText("深色")));
-							show();
-							update();
+								heading->setText(QString(uiText("组件样式   ·   ")) +
+												 (styleLight ? uiText("浅色") : uiText("深色")));
+							refreshComponent();
 						});
-				list->setCurrentRow(0);
-				// Like the About block, static setting text can be selected and copied.
-				for (auto label : findChildren<QLabel *>())
-					if (label->textInteractionFlags() == Qt::NoTextInteraction &&
-						!label->property("ownTypeface").toBool())
-						label->setTextInteractionFlags(Qt::TextSelectableByMouse);
 			}
 		};
 	} // namespace appearance
